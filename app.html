@@ -1751,8 +1751,8 @@ if(!title){
       v.configured=false;v.provider='OCR do aparelho';v.model='';
       up.identity_confidence=conf/100;up.identity_verified=false;
       up.ocr_text=fallback.text;
-      const seasonMatch=fallback.text.match(/(?:season|temporada|s)\s*0*(\d{1,2})\b/i);
-      if(seasonMatch&&!season){season=Number(seasonMatch[1]);seasonTitle='Temporada '+season;up.season=season;up.season_title=seasonTitle;}
+      const seasonMatch=fallback.text.match(/(?:season|temporada|s)\s*0*(\d{1,2}|[ivxl]{1,5})\b/i);
+      if(seasonMatch&&!season){const raw=seasonMatch[1].toLowerCase().replace(/[l]/g,'i');const roman={i:1,ii:2,iii:3,iv:4,v:5,vi:6,vii:7,viii:8,ix:9,x:10};const parsed=/^\d+$/.test(raw)?Number(raw):(roman[raw]||0);if(parsed){season=parsed;seasonTitle='Temporada '+season;up.season=season;up.season_title=seasonTitle;}}
     }else{
       $('ocrStatus').innerHTML='<div class="note danger">⚠️ Não consegui confirmar o título pela imagem.'+(up.upload_error?' O envio ao servidor também falhou: '+esc(up.upload_error):'')+(fallback.lookupErrors?.length?' Falha na consulta ao catálogo: '+esc(fallback.lookupErrors.join(' · ')):'')+' Você pode digitar o nome abaixo para pesquisar no catálogo.</div>';
       $('results').innerHTML='<div class="anime-details"><label for="cimeManualImageTitle"><b>Nome do anime, série ou filme</b></label><input id="cimeManualImageTitle" class="search" placeholder="Ex.: Jujutsu Kaisen" autocomplete="off"><button id="cimeManualImageSearch" class="btn primary" type="button" style="margin-top:10px;width:100%">🔎 Pesquisar título</button><div id="cimeManualImageFeedback" class="muted" style="margin-top:9px"></div></div>';
