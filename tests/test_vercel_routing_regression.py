@@ -61,7 +61,8 @@ class VercelRoutingRegressionTests(unittest.TestCase):
         self.assertIn("public_app_base(self)}/?group_share={raw}", self.server)
 
     def test_research_button_only_updates_names_and_missing_short_synopses(self):
-        self.assertIn("mode=names_synopses", self.app)
+        self.assertIn("api('/api/library/enrich?id='+encodeURIComponent(id))", self.app)
+        self.assertIn("mode='names_synopses' if str(qs.get('mode',[''])[0] or '')=='names_synopses' else 'full'", self.server)
         self.assertIn("match_score>=92", self.server)
         self.assertIn("_simple_synopsis", self.server)
         enrich = self.server[self.server.index("def _safe_enrich_title("):self.server.index("Gateway.read_body =")]
@@ -94,7 +95,7 @@ class VercelRoutingRegressionTests(unittest.TestCase):
 
     def test_details_still_render_personal_rating_and_written_review(self):
         self.assertIn('field("Nota pessoal",x.rating', self.app)
-        self.assertIn('const notes=String(x.notes||"").trim().replace(', self.app)
+        self.assertIn('const notes=cleanReviewNotes(x.notes).replace(', self.app)
         self.assertIn('notes?esc(notes):"Nenhuma observação adicionada."', self.app)
         self.assertIn("📝 Minha avaliação</h3>", self.app)
 
