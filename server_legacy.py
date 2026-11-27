@@ -2673,6 +2673,11 @@ def read_image_text(image_bytes):
 # Títulos oficiais/aliases: NUNCA traduzir o título para pesquisar.
 TITLE_ALIASES = {
     # Correções clássicas de OCR e títulos usados no Brasil.
+    "platinum end": "Platinum End",
+    "platinumend": "Platinum End",
+    "mission yozakura family": "Mission: Yozakura Family",
+    "mission yozakura": "Mission: Yozakura Family",
+    "yozakura family": "Mission: Yozakura Family",
     "fire force": "Fire Force",
     "enen no shouboutai": "Fire Force",
     "combustao humana": "Fire Force",
@@ -3093,19 +3098,23 @@ def infer_season_from_title_text(title_text, category="Anime"):
     compact=_compact(n)
     # Explicit season markers.
     patterns=(
-        (r"\b(?:season|temporada|s)\s*0*(\d{1,2})\b", None),
+        (r"\b(?:season|temporada|s)\s*0*(\d{1,2}|[ivxl]{1,5})\b", None),
         (r"\b0*(\d{1,2})(?:st|nd|rd|th)\s+season\b", None),
         (r"\b(?:season|temporada)\s+([a-z]+)\b", None),
     )
     ordinal_words={"first":1,"second":2,"third":3,"fourth":4,"fifth":5,"primeira":1,"segunda":2,"terceira":3,"quarta":4,"quinta":5}
+    roman_numbers={"i":1,"ii":2,"iii":3,"iv":4,"v":5,"vi":6,"vii":7,"viii":8,"ix":9,"x":10}
     for pat,_ in patterns:
         m=re.search(pat,n,re.I)
         if m:
             raw=m.group(1).lower()
-            try: sn=int(raw); return {"season":max(1,sn),"season_title":f"Season {max(1,sn)}","arc":f"Season {max(1,sn)}","verified_hint":True}
-            except Exception:
-                if raw in ordinal_words:
-                    sn=ordinal_words[raw]; return {"season":sn,"season_title":f"Season {sn}","arc":f"Season {sn}","verified_hint":True}
+            # O Tesseract às vezes lê o numeral romano II como "Il", "ll" ou "li".
+            if raw in {"il","ll","li"}: raw="ii"
+            try: sn=int(raw)
+            except Exception: sn=ordinal_words.get(raw,roman_numbers.get(raw))
+            if sn is not None:
+                sn=max(1,int(sn))
+                return {"season":sn,"season_title":f"Season {sn}","arc":f"Season {sn}","verified_hint":True}
 
     if "fire force" in n or "enen no shouboutai" in n:
         # Common official naming cues for this franchise. Only explicit text triggers them.
@@ -4996,6 +5005,23 @@ class Handler(
                             results = _merge_search_results([ai_item], results)
                             results = sorted(results, key=lambda x: x.get("_match_score", 0), reverse=True)[:12]
 
+                if canonical and offline_identity:
+                    # O OCR local já encontrou o título; ainda pesquisamos o catálogo para obter
+                    # a capa oficial e os metadados. A correspondência local continua como fallback.
+                    try:
+                        catalog_results, catalog_best = smart_search_title(
+                            canonical, aliases_for_search, _cat_hint, search_trace, fast_mode=False
+                        )
+                        if catalog_best:
+                            try: catalog_score = float(catalog_best.get("_match_score") or 0)
+                            except Exception: catalog_score = 0.0
+                            if catalog_score >= 80:
+                                results = _merge_search_results(catalog_results, results)
+                                best = catalog_best
+                                search_trace.append({"source":"Catálogo oficial","query":canonical,"status":"ocr_match_with_cover","count":len(catalog_results)})
+                    except Exception as catalog_error:
+                        search_trace.append({"source":"Catálogo oficial","query":canonical,"status":"error","detail":str(catalog_error)[:180]})
+
                 final_title = (best or {}).get("title") or canonical
                 vconf=float(vision.get("confidence",0) or 0) if isinstance(vision,dict) else 0
                 combined_title=str((combined_verify or {}).get("canonical_title") or (combined_verify or {}).get("title") or "").strip()
@@ -5045,9 +5071,8 @@ class Handler(
                 if best:
                     if best.get('cover') and isinstance(best.get('cover'), str):
                         vision['official_cover'] = best.get('cover')
-                    if best.get('season') and not season_number:
-                        try: season_number = int(best.get('season'))
-                        except Exception: pass
+                    # O campo "season" do Jikan indica a estação do ano (spring/fall), não S1/S2.
+                    # O número da temporada vem de evidência explícita de OCR ou visão.
                 final_match = float((best or {}).get("_match_score",0) or 0)
                 vconf=float(vision.get("confidence",0) or 0) if isinstance(vision,dict) else 0.0
                 if offline_identity:
