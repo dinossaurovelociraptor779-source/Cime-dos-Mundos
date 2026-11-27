@@ -27,7 +27,8 @@ class SmartVisionRegressionTests(unittest.TestCase):
         self.assertIn("languages:['por','eng']", self.app)
         self.assertIn("languages:['eng']", self.app)
         self.assertIn("T.createWorker(attempt.languages,1", self.app)
-        self.assertIn("if(queries.length>=9)break;", self.app)
+        self.assertIn("const maxQueries=isCatalog?18:9;", self.app)
+        self.assertIn("if(queries.length>=maxQueries)break;", self.app)
 
     def test_ocr_retries_multiple_cdns_and_language_fallbacks(self):
         self.assertIn("https://cdn.jsdelivr.net/npm", self.app)
@@ -87,10 +88,10 @@ class SmartVisionRegressionTests(unittest.TestCase):
         }
         nodes = []
         for node in self.tree.body:
-            if isinstance(node, ast.FunctionDef) and node.name in wanted:
+            if isinstance(node, ast.FunctionDef) and node.name in wanted | {"_fold_text", "_title_tokens"}:
                 nodes.append(node)
             elif isinstance(node, ast.Assign) and any(
-                isinstance(target, ast.Name) and target.id == "TITLE_ALIASES"
+                isinstance(target, ast.Name) and target.id in {"TITLE_ALIASES", "STREAMING_UI_TERMS", "UI_PHRASES", "PALAVRAS_IGNORADAS"}
                 for target in node.targets
             ):
                 nodes.append(node)
@@ -190,7 +191,7 @@ class SmartVisionRegressionTests(unittest.TestCase):
 
     def test_jikan_season_label_is_not_read_before_initialization(self):
         self.assertNotIn("if best.get('season') and not season_number:", self.source)
-        self.assertIn("season_number = vision.get('season')", self.source)
+        self.assertIn('season_number = vision.get("season")', self.source)
 
     def test_ocr_identity_still_queries_official_cover_catalog(self):
         self.assertIn("if canonical and offline_identity:", self.source)
