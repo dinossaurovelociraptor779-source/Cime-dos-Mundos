@@ -3404,19 +3404,58 @@ def tmdb_details(item):
     return result
 
 def _merge_search_results(*groups):
-    merged=[]; seen=set()
+    """Combina resultados equivalentes de provedores diferentes sem duplicar a obra."""
+    merged=[]; index={}
     for group in groups:
-        for item in group or []:
-            key=(normalizar_texto(item.get("title") or item.get("name") or ""), item.get("source") or "")
-            if not key[0] or key in seen: continue
-            seen.add(key); merged.append(dict(item))
+        for raw in group or []:
+            item=dict(raw or {})
+            title=str(item.get("title") or item.get("name") or "").strip()
+            english=str(item.get("title_english") or "").strip()
+            key=normalizar_texto(english or title)
+            if not key:
+                continue
+            source=str(item.get("source") or "catalogo").strip()
+            source_ids=dict(item.get("external_ids") or {})
+            if item.get("id") not in (None,""):
+                source_ids.setdefault(source.lower().replace(" ","_"),str(item.get("id")))
+            item["external_ids"]=source_ids
+            if key not in index:
+                item["sources"]=list(dict.fromkeys([source]+list(item.get("sources") or [])))
+                index[key]=len(merged)
+                merged.append(item)
+                continue
+            target=merged[index[key]]
+            target_ids=dict(target.get("external_ids") or {})
+            target_ids.update(source_ids)
+            target["external_ids"]=target_ids
+            target["sources"]=list(dict.fromkeys(list(target.get("sources") or [target.get("source") or ""])+[source]+list(item.get("sources") or [])))
+            for field,value in item.items():
+                if field in ("external_ids","sources"):
+                    continue
+                if value in (None,"",[],{}):
+                    continue
+                if target.get(field) in (None,"",[],{}):
+                    target[field]=value
+            target["genres"]=list(dict.fromkeys(list(target.get("genres") or [])+list(item.get("genres") or [])))
+            images=dict(target.get("images") or {})
+            images.update(item.get("images") or {})
+            if images:
+                target["images"]=images
+            try:
+                target["_match_score"]=max(float(target.get("_match_score") or 0),float(item.get("_match_score") or 0))
+            except Exception:
+                pass
     return merged
 
-def smart_search_title(title, aliases=None, category_hint="", diagnostics=None, fast_mode=False):
+def smart_search_title(title, aliases=None, category_hint="", diagnostics=None, fast_mode=False, year_hint=None):
     """Motor de descoberta: várias bases independentes + IA web só quando necessário."""
     title=str(title or "").strip(); aliases=[str(x).strip() for x in (aliases or []) if str(x).strip()]
     if not title: return [], None
     trace=diagnostics if diagnostics is not None else []
+    cat=normalizar_texto(category_hint)
+    generic_media=("filme" in cat and "serie" in cat) or cat in {"video","filme ou serie","series e filmes"}
+    anime_film=any(term in cat for term in ("filme de animacao","filme animado","filme de anime","anime movie"))
+    anime_context=(cat in {"anime","desenho",""} or anime_film)
     queries=[]
     for q in [title]+aliases:
         for v in _search_variants(q):
@@ -3446,17 +3485,19 @@ def smart_search_title(title, aliases=None, category_hint="", diagnostics=None, 
             all_results.append(local_item)
     # No caminho rápido para identificação de anime, não bloqueie o usuário esperando
     # TMDB/TVMaze; capas/dados de Jikan/AniList são suficientes para o primeiro resultado.
-    cat=normalizar_texto(category_hint)
-    # Netflix/Tomato frequentemente não informam se o registro é filme ou série.
-    # "Filme/Série" precisa consultar TMDB e TVMaze também, senão os títulos
-    # importados ficam sem pôster mesmo quando a base possui uma imagem.
-    generic_media=("filme" in cat and "serie" in cat) or cat in {"video","filme ou serie","series e filmes"}
-    if (cat in {"filme","serie","desenho",""} or generic_media) and not fast_mode:
+    # A classificação pode ser mista quando a imagem veio de uma tela Netflix.
+    # Neste caso consultamos as fontes de anime e de cinema/séries sem presumir o tipo.
+    if (cat in {"filme","serie","series","desenho","animacao / serie",""} or generic_media or anime_film) and not fast_mode:
+        media_types=("movie",) if anime_film else (("movie","tv") if generic_media or cat in {"desenho","animacao / serie",""} else (("movie",) if cat=="filme" else ("tv",)))
         for q in queries[:2]:
-            for mt in ("movie","tv"):
-                arr=tmdb_search(q,mt); trace.append({"source":"TMDB","query":q,"status":"result" if arr else ("not_configured" if not TMDB_TOKEN else "no_result"),"count":len(arr)})
+            for mt in media_types:
+                arr=tmdb_search(q,mt)
+                trace.append({"source":"TMDB","query":q,"status":"result" if arr else ("not_configured" if not TMDB_CONFIGURED else "no_result"),"count":len(arr)})
                 all_results.extend(arr)
-            arr=tvmaze_search(q); trace.append({"source":"TVMaze","query":q,"status":"result" if arr else "no_result","count":len(arr)}); all_results.extend(arr)
+            if not anime_film and cat not in {"filme"}:
+                arr=tvmaze_search(q)
+                trace.append({"source":"TVMaze","query":q,"status":"result" if arr else "no_result","count":len(arr)})
+                all_results.extend(arr)
     # Fallback de pôster anime: Jikan pode reconhecer o título sem devolver imagem.
     # AniList e Kitsu são consultados também no caminho rápido quando a correspondência
     # principal não tem capa; ambos fornecem posters sem exigir token do usuário.
@@ -3490,13 +3531,15 @@ def smart_search_title(title, aliases=None, category_hint="", diagnostics=None, 
         str(item.get("source") or "").lower() in anime_sources and _score_for_query(item)>=80
         for item in all_results
     )
-    anime_context=(cat in {"anime","desenho",""}) or (generic_media and has_anime_match)
-    if anime_context and not has_confident_poster:
+    anime_context=anime_context or (generic_media and has_anime_match)
+    if anime_context:
         poster_queries=queries[:1 if fast_mode else 2]
-        for source_name,lookup_name,cache_prefix in (
-            ("AniList","anilist_search","anilist:"),
-            ("Kitsu","kitsu_search","kitsu:"),
-        ):
+        providers=[
+            ("AniList","anilist_search","anilist:")
+        ]
+        if not has_confident_poster:
+            providers.append(("Kitsu","kitsu_search","kitsu:"))
+        for source_name,lookup_name,cache_prefix in providers:
             lookup=globals().get(lookup_name)
             if not callable(lookup):
                 trace.append({"source":source_name,"status":"unavailable","count":0})
@@ -3519,8 +3562,6 @@ def smart_search_title(title, aliases=None, category_hint="", diagnostics=None, 
                     candidate=dict(raw_item)
                     candidate.setdefault("source",source_name)
                     candidate.setdefault("category","Anime")
-                    if not _item_cover_url(candidate):
-                        continue
                     score=_score_for_query(candidate)
                     if score<80:
                         continue
@@ -3530,7 +3571,7 @@ def smart_search_title(title, aliases=None, category_hint="", diagnostics=None, 
                 trace.append({
                     "source":source_name,
                     "query":poster_query,
-                    "status":"cover_fallback" if accepted else "no_cover_match",
+                    "status":"metadata_match" if accepted else "no_match",
                     "count":accepted
                 })
 
@@ -3553,8 +3594,8 @@ def smart_search_title(title, aliases=None, category_hint="", diagnostics=None, 
                 trace.append({"source":"TVMaze","query":poster_query,"status":"cover_fallback" if series_items else "no_result","count":len(series_items or [])})
             except Exception as error:
                 trace.append({"source":"TVMaze","query":poster_query,"status":"error","count":0,"detail":str(error)[:160]})
-        if TMDB_TOKEN and cat in {"filme","serie","series",""} or TMDB_TOKEN and generic_media:
-            media_types=("movie","tv") if generic_media or not cat else (("movie",) if cat=="filme" else ("tv",))
+        if TMDB_CONFIGURED and (cat in {"filme","serie","series",""} or generic_media or anime_film):
+            media_types=("movie",) if anime_film else (("movie","tv") if generic_media or not cat or cat=="desenho" else (("movie",) if cat=="filme" else ("tv",)))
             for poster_query in queries[:1]:
                 for media_type in media_types:
                     try:
@@ -3577,6 +3618,21 @@ def smart_search_title(title, aliases=None, category_hint="", diagnostics=None, 
         source=item.get("source") or ""
         bonus={"AniList":8,"Jikan":7,"Kitsu":6,"TMDB":6,"TVMaze":4}.get(source,0)
         score+=bonus
+        if cat in {"anime","desenho"} or anime_film:
+            if str(source).lower() in {"jikan","anilist","kitsu"}: score+=7
+        elif cat in {"filme","movie"}:
+            if str(source).lower()=="tmdb": score+=12
+        elif cat in {"serie","series","tv","animacao / serie"}:
+            if str(source).lower() in {"tvmaze","tmdb"}: score+=10
+        elif generic_media and str(source).lower() in {"tmdb","tvmaze"}:
+            score+=4
+        try:
+            target_year=int(year_hint) if year_hint not in (None,"") else None
+            candidate_year=int(item.get("year")) if item.get("year") not in (None,"") else None
+            if target_year and candidate_year:
+                score += 4 if target_year==candidate_year else (-3 if abs(target_year-candidate_year)>=5 else 0)
+        except Exception:
+            pass
         item["_match_score"]=round(score,2)
         key=(normalizar_texto(item.get("title") or ""),normalizar_texto(item.get("title_english") or ""),item.get("source"))
         if key in seen_titles: continue
