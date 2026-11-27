@@ -23,6 +23,7 @@ function extractBlock(source, signature) {
 const context = vm.createContext({
   __seasonCache: new WeakMap(),
   __progressCache: new WeakMap(),
+  __historySourceCache: new WeakMap(),
   selectedTitleIds: new Set(),
   advancedFilters: {
     category: "all",
@@ -53,6 +54,7 @@ const functions = [
   extractLine(app, "function franchiseLabel(x){"),
   extractLine(app, "function nextPosition(x){"),
   extractLine(app, "function card(x,priority=false){"),
+  extractLine(app, "function importedSources(x){"),
   extractLine(app, "function applyAdvancedFilterToList(list){"),
 ];
 vm.runInContext(functions.join("\n"), context);
