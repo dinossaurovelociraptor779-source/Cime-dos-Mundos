@@ -46,7 +46,14 @@ const context = vm.createContext({
   coverOf: () => "",
 });
 
+const cleanNotesStart = app.indexOf("function cleanReviewNotes(value){");
+assert.notEqual(cleanNotesStart, -1, "missing helper: cleanReviewNotes");
+const cleanNotesEnd = app.indexOf("\nfunction datePT", cleanNotesStart);
+assert.notEqual(cleanNotesEnd, -1, "unterminated helper: cleanReviewNotes");
+const cleanNotesFunction = app.slice(cleanNotesStart, cleanNotesEnd);
+
 const functions = [
+  cleanNotesFunction,
   extractLine(app, "function seasonEntries(x){"),
   extractBlock(app, "function seriesProgress(x){"),
   extractLine(app, "function pct(x){"),
