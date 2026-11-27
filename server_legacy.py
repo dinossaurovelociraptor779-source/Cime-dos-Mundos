@@ -83,7 +83,9 @@ OPENAI_VISION_DEEP_TIMEOUT = 12
 OPENAI_RESEARCH_TIMEOUT = 12
 OPENAI_VISION_MAX_IMAGE = 10 * 1024 * 1024
 OPENAI_RESEARCH_CACHE_TTL = 7 * 24 * 60 * 60
-TMDB_TOKEN = os.getenv("TMDB_ACCESS_TOKEN", "").strip()
+TMDB_TOKEN = os.getenv("TMDB_ACCESS_TOKEN", os.getenv("TMDB_TOKEN", "")).strip()
+TMDB_API_KEY = os.getenv("TMDB_API_KEY", "").strip()
+TMDB_CONFIGURED = bool(TMDB_TOKEN or TMDB_API_KEY)
 KITSU_URL = "https://kitsu.io/api/edge"
 KITSU_TIMEOUT = 3
 SEARCH_MIN_CONFIDENCE = 62
@@ -1104,18 +1106,33 @@ def _auto_datas(status, start_date, end_date):
 
 
 
+def _season_marker_number(value):
+    raw=str(value or "").strip().lower()
+    if raw in {"il","ll","li"}:
+        raw="ii"
+    if raw.isdigit():
+        return max(1,int(raw))
+    roman={"i":1,"ii":2,"iii":3,"iv":4,"v":5,"vi":6,"vii":7,"viii":8,"ix":9,"x":10}
+    return roman.get(raw)
+
 def season_number_from_title(name):
     t = normalizar_texto(str(name or ""))
-    for pattern in (r"\bseason\s*(\d+)\b", r"\btemporada\s*(\d+)\b", r"\bs\s*(\d+)\b", r"\b(\d+)(?:st|nd|rd|th)\s+season\b"):
-        m = re.search(pattern, t, re.I)
+    patterns = (
+        r"\b(?:season|temporada)\s*(\d{1,2}|[ivxl]{1,5}|il|ll|li)\b",
+        r"\bs\s*(\d{1,2})\b",
+        r"\b(\d+)(?:st|nd|rd|th)\s+season\b",
+    )
+    for pattern in patterns:
+        m=re.search(pattern,t,re.I)
         if m:
-            try: return max(1, int(m.group(1)))
-            except Exception: pass
+            number=_season_marker_number(m.group(1))
+            if number:
+                return number
     return 1
 
 def franchise_key_from_title(name):
     t = normalizar_texto(str(name or ""))
-    t = re.sub(r"\bseason\s*\d+\b|\btemporada\s*\d+\b|\bs\s*\d+\b|\b\d+(?:st|nd|rd|th)\s+season\b", " ", t)
+    t = re.sub(r"\b(?:season|temporada)\s*(?:\d{1,2}|[ivxl]{1,5}|il|ll|li)\b|\bs\s*\d{1,2}\b|\b\d+(?:st|nd|rd|th)\s+season\b", " ", t)
     t = re.sub(r"\s+", " ", t).strip()
     if "wistoria" in t or "tsue to tsurugi no wistoria" in t:
         return "tsue to tsurugi no wistoria"
@@ -3231,24 +3248,160 @@ def kitsu_search(query):
     except Exception as e:
         print("Kitsu indisponível:",e); return []
 
-def tmdb_search(query, media_type="multi"):
-    """Busca filmes/séries no TMDB quando o usuário configurou um token."""
-    if not TMDB_TOKEN or not query: return []
+TMDB_GENRES = {
+    12:"Adventure",14:"Fantasy",16:"Animation",18:"Drama",27:"Horror",28:"Action",
+    35:"Comedy",36:"History",37:"Western",53:"Thriller",80:"Crime",99:"Documentary",
+    878:"Science Fiction",9648:"Mystery",10402:"Music",10749:"Romance",10751:"Family",
+    10752:"War",10759:"Action & Adventure",10762:"Kids",10763:"News",10764:"Reality",
+    10765:"Sci-Fi & Fantasy",10766:"Soap",10767:"Talk",10768:"War & Politics",10770:"TV Movie"
+}
+
+def _tmdb_request(path, params=None, timeout=8):
+    if not TMDB_CONFIGURED:
+        return None
+    query=dict(params or {})
+    headers={"accept":"application/json","User-Agent":USER_AGENT}
+    if TMDB_TOKEN:
+        headers["Authorization"]="Bearer "+TMDB_TOKEN
+    elif TMDB_API_KEY:
+        query["api_key"]=TMDB_API_KEY
     try:
-        r=requests.get("https://api.themoviedb.org/3/search/"+media_type, params={"query":query,"language":"pt-BR","include_adult":"false","page":1}, headers={"Authorization":"Bearer "+TMDB_TOKEN,"accept":"application/json","User-Agent":USER_AGENT}, timeout=8)
-        if not r.ok: return []
-        out=[]
-        for a in (r.json().get("results") or [])[:10]:
-            mt=media_type
-            title=a.get("title") or a.get("name") or a.get("original_title") or a.get("original_name") or ""
-            if not title: continue
-            date=a.get("release_date") or a.get("first_air_date") or ""
-            year=int(date[:4]) if str(date)[:4].isdigit() else None
-            cover=("https://image.tmdb.org/t/p/w780"+str(a.get("poster_path"))) if a.get("poster_path") else ""
-            out.append({"id":"tmdb:"+str(a.get("id")),"title":title,"title_english":a.get("original_title") or a.get("original_name") or "","title_japanese":"","episodes":None,"status":"","score":(float(a.get("vote_average")) if a.get("vote_average") is not None else None),"year":year,"type":"Filme" if mt=="movie" else "Série","url":"https://www.themoviedb.org/"+("movie/" if mt=="movie" else "tv/")+str(a.get("id")),"cover":cover,"images":{},"season":None,"aired":{},"duration":"","synopsis":a.get("overview") or "","synopsis_pt":a.get("overview") or "","genres":[],"category":"Filme" if mt=="movie" else "Série","source":"TMDB"})
-        return out
-    except Exception as e:
-        print("TMDB indisponível:",e); return []
+        response=requests.get(
+            "https://api.themoviedb.org/3/"+str(path).lstrip("/"),
+            params=query,headers=headers,timeout=timeout
+        )
+        if not response.ok:
+            print("TMDB HTTP",response.status_code,"em",path)
+            return None
+        return response.json()
+    except Exception as error:
+        print("TMDB indisponível:",str(error)[:180])
+        return None
+
+def tmdb_search(query, media_type="multi"):
+    """Busca filmes e séries no TMDB; aceita API Read Access Token ou API key."""
+    query=str(query or "").strip()
+    if not TMDB_CONFIGURED or not query:
+        return []
+    if media_type not in ("movie","tv","multi"):
+        media_type="multi"
+    payload=_tmdb_request("search/"+media_type,{
+        "query":query,"language":"pt-BR","include_adult":"false","page":1
+    })
+    if not payload:
+        return []
+    out=[]
+    for item in (payload.get("results") or [])[:12]:
+        kind=str(item.get("media_type") or media_type).lower()
+        if kind not in ("movie","tv"):
+            continue
+        title=(item.get("title") or item.get("name") or item.get("original_title") or item.get("original_name") or "").strip()
+        if not title:
+            continue
+        date=item.get("release_date") or item.get("first_air_date") or ""
+        year=int(date[:4]) if str(date)[:4].isdigit() else None
+        poster=("https://image.tmdb.org/t/p/w780"+str(item.get("poster_path"))) if item.get("poster_path") else ""
+        backdrop=("https://image.tmdb.org/t/p/w1280"+str(item.get("backdrop_path"))) if item.get("backdrop_path") else ""
+        genre_ids=item.get("genre_ids") or []
+        genres=[TMDB_GENRES.get(int(g),str(g)) for g in genre_ids if str(g).isdigit()]
+        tmdb_id=item.get("id")
+        out.append({
+            "id":"tmdb:"+str(tmdb_id),
+            "title":title,
+            "title_english":item.get("original_title") or item.get("original_name") or "",
+            "title_japanese":"",
+            "episodes":None,
+            "status":"",
+            "score":float(item.get("vote_average")) if item.get("vote_average") is not None else None,
+            "year":year,
+            "type":"Filme" if kind=="movie" else "Série",
+            "url":"https://www.themoviedb.org/"+("movie/" if kind=="movie" else "tv/")+str(tmdb_id),
+            "cover":poster,
+            "banner":backdrop,
+            "images":{"tmdb":{"poster":poster,"backdrop":backdrop}},
+            "season":None,
+            "season_number":None,
+            "aired":{"from":date},
+            "duration":"",
+            "synopsis":item.get("overview") or "",
+            "synopsis_pt":item.get("overview") or "",
+            "genres":genres,
+            "category":"Filme" if kind=="movie" else "Série",
+            "source":"TMDB",
+            "external_ids":{"tmdb":str(tmdb_id)} if tmdb_id is not None else {}
+        })
+    return out
+
+def tmdb_details(item):
+    """Completa uma ficha TMDB com runtime, temporadas, episódios, gêneros e banner."""
+    if not isinstance(item,dict) or str(item.get("source") or "").lower()!="tmdb":
+        return dict(item or {})
+    result=dict(item)
+    raw_id=str(result.get("id") or "")
+    tmdb_id=raw_id.split(":",1)[1] if raw_id.startswith("tmdb:") else raw_id
+    kind="movie" if str(result.get("category") or "").lower()=="filme" else "tv"
+    if not tmdb_id.isdigit():
+        return result
+    details=_tmdb_request(f"{kind}/{tmdb_id}",{"language":"pt-BR","append_to_response":"external_ids"},timeout=9)
+    if not isinstance(details,dict):
+        return result
+    poster_path=details.get("poster_path")
+    backdrop_path=details.get("backdrop_path")
+    if poster_path:
+        result["cover"]="https://image.tmdb.org/t/p/w780"+str(poster_path)
+    if backdrop_path:
+        result["banner"]="https://image.tmdb.org/t/p/w1280"+str(backdrop_path)
+    genres=details.get("genres") or []
+    if genres:
+        result["genres"]=[g.get("name") for g in genres if isinstance(g,dict) and g.get("name")]
+    if details.get("overview"):
+        result["synopsis"]=details.get("overview")
+        result["synopsis_pt"]=details.get("overview")
+    if kind=="movie":
+        if details.get("runtime"):
+            result["duration"]=str(details.get("runtime"))+" min"
+        release=details.get("release_date") or ""
+        if str(release)[:4].isdigit():
+            result["year"]=int(str(release)[:4])
+        result["status"]=details.get("status") or ""
+    else:
+        run_times=details.get("episode_run_time") or []
+        if run_times:
+            result["duration"]=str(run_times[0])+" min por episódio"
+        first_air=details.get("first_air_date") or ""
+        if str(first_air)[:4].isdigit():
+            result["year"]=int(str(first_air)[:4])
+        result["status"]=details.get("status") or ""
+        result["total_seasons"]=details.get("number_of_seasons")
+        seasons=[]
+        for season in details.get("seasons") or []:
+            number=season.get("season_number")
+            if number is None or int(number)<1:
+                continue
+            season_poster=season.get("poster_path")
+            season_cover=("https://image.tmdb.org/t/p/w780"+str(season_poster)) if season_poster else ""
+            episodes=season.get("episode_count")
+            seasons.append({
+                "season":int(number),
+                "name":season.get("name") or ("Temporada "+str(number)),
+                "episodes":episodes,
+                "year":int(str(season.get("air_date") or "")[:4]) if str(season.get("air_date") or "")[:4].isdigit() else None,
+                "cover":season_cover,
+                "season_name":season.get("name") or "",
+                "status":result.get("status") or "",
+                "source_id":"tmdb:"+str(tmdb_id)+":season:"+str(number)
+            })
+        if seasons:
+            result["seasons"]=seasons
+            first=next((x for x in seasons if x["season"]==1),seasons[0])
+            result["episodes"]=first.get("episodes")
+            result["season_number"]=first.get("season")
+        external=details.get("external_ids") or {}
+        for key in ("imdb_id","tvdb_id","wikidata_id","facebook_id","instagram_id","twitter_id"):
+            if external.get(key):
+                result.setdefault("external_ids",{})[key]=external[key]
+    result["external_ids"]={**(result.get("external_ids") or {}),"tmdb":str(tmdb_id)}
+    return result
 
 def _merge_search_results(*groups):
     merged=[]; seen=set()
