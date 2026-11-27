@@ -26,6 +26,7 @@ const context = vm.createContext({
   __historySourceCache: new WeakMap(),
   selectedTitleIds: new Set(),
   advancedFilters: {
+    source: "all",
     category: "all",
     status: "all",
     genre: "all",
