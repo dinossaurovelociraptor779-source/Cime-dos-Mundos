@@ -173,6 +173,34 @@ class SmartVisionRegressionTests(unittest.TestCase):
         self.assertIn('"image_info":image_info', self.source)
         self.assertIn('"diagnostics":{"image":image_info,', self.source)
 
+    def test_ocr_aliases_cover_platinum_end_and_mission_yozakura(self):
+        self.assertIn('"platinum end": "Platinum End"', self.source)
+        self.assertIn('"mission yozakura family": "Mission: Yozakura Family"', self.source)
+        self.assertIn('"yozakura family": "Mission: Yozakura Family"', self.source)
+
+    def test_roman_season_ii_and_tesseract_il_are_recognized(self):
+        names = {"normalizar_texto", "_compact", "infer_season_from_title_text"}
+        nodes = [node for node in self.tree.body if isinstance(node, ast.FunctionDef) and node.name in names]
+        namespace = {"re": re}
+        exec(compile(ast.Module(body=nodes, type_ignores=[]), "server_legacy.py", "exec"), namespace)
+        infer = namespace["infer_season_from_title_text"]
+        for sample in ("Mission: Yozakura Family Season II", "Mission: Yozakura Family Season Il", "Season ll"):
+            with self.subTest(sample=sample):
+                self.assertEqual(infer(sample)["season"], 2)
+
+    def test_jikan_season_label_is_not_read_before_initialization(self):
+        self.assertNotIn("if best.get('season') and not season_number:", self.source)
+        self.assertIn("season_number = vision.get('season')", self.source)
+
+    def test_ocr_identity_still_queries_official_cover_catalog(self):
+        self.assertIn("if canonical and offline_identity:", self.source)
+        self.assertIn("catalog_results, catalog_best = smart_search_title(", self.source)
+        self.assertIn("ocr_match_with_cover", self.source)
+
+    def test_frontend_fallback_parses_roman_seasons(self):
+        self.assertIn("[ivxl]{1,5}", self.app)
+        self.assertIn("replace(/[l]/g,'i')", self.app)
+
     def test_image_endpoint_has_diagnostics_and_result_contract(self):
         self.assertIn('"success": True', self.source)
         self.assertIn('"timing":', self.source)
