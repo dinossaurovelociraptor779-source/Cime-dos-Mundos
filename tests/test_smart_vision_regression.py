@@ -174,6 +174,12 @@ class SmartVisionRegressionTests(unittest.TestCase):
         self.assertIn('"image_info":image_info', self.source)
         self.assertIn('"diagnostics":{"image":image_info,', self.source)
 
+    def test_provider_results_are_merged_by_english_and_romanized_aliases(self):
+        self.assertIn("def _result_alias_keys(item):", self.source)
+        self.assertIn('"title_english","title_romaji","title","name","title_japanese"', self.source)
+        self.assertIn("ranked=_merge_search_results(ranked)", self.source)
+        self.assertIn('"title_romaji":t.get("romaji") or ""', self.source)
+
     def test_ocr_aliases_cover_platinum_end_and_mission_yozakura(self):
         self.assertIn('"platinum end": "Platinum End"', self.source)
         self.assertIn('"mission yozakura family": "Mission: Yozakura Family"', self.source)
