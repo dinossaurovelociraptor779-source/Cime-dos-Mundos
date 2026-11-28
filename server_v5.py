@@ -1717,9 +1717,11 @@ def _safe_enrich_title(row, mode='full', force_cover=False):
             merged['season']=number
             season_map[number]=merged
         season_updates=[season_map[k] for k in sorted(season_map)]
-        if not row.get('total_seasons'):
-            total=max([int(x.get('season') or 1) for x in season_updates] or [0])
-            if total: updates['total_seasons']=total
+        total=max([int(x.get('season') or 1) for x in season_updates] or [0])
+        try: stored_total=int(row.get('total_seasons') or 0)
+        except Exception: stored_total=0
+        if total and total>stored_total:
+            updates['total_seasons']=total
         if season_updates:
             updates['seasons_json']=json.dumps(season_updates,ensure_ascii=False)
             updates['season_covers']=json.dumps([x.get('cover') for x in season_updates if x.get('cover')],ensure_ascii=False)
@@ -1728,13 +1730,13 @@ def _safe_enrich_title(row, mode='full', force_cover=False):
                 if first is not None:
                     try: updates['episodes']=int(first)
                     except Exception: pass
-            if not updates.get('total_episodes'):
-                totals=[]
-                for x in season_updates:
-                    try:
-                        if x.get('episodes') not in (None,''): totals.append(int(x['episodes']))
-                    except Exception: pass
-                if totals: updates['total_episodes']=sum(totals)
+            totals=[]
+            for x in season_updates:
+                try:
+                    if x.get('episodes') not in (None,''): totals.append(int(x['episodes']))
+                except Exception: pass
+            if totals and not row.get('total_episodes'):
+                updates['total_episodes']=sum(totals)
     if mode!='names_synopses' and not row.get('total_episodes') and best.get('episodes') not in (None,''):
         try: updates['total_episodes']=int(float(best.get('episodes')))
         except Exception: pass
