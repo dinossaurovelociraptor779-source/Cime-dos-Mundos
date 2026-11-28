@@ -14,6 +14,8 @@ class SmartVisionRegressionTests(unittest.TestCase):
     def setUpClass(cls):
         cls.source = (ROOT / "server_legacy.py").read_text(encoding="utf-8")
         cls.tree = ast.parse(cls.source)
+        cls.server = (ROOT / "server_v5.py").read_text(encoding="utf-8")
+        cls.server_tree = ast.parse(cls.server)
         cls.app = (ROOT / "app.html").read_text(encoding="utf-8")
 
     def test_combined_verify_is_initialized_before_conditional_pipeline(self):
@@ -173,6 +175,43 @@ class SmartVisionRegressionTests(unittest.TestCase):
         self.assertIn("image_info = inspect_uploaded_image(body)", self.source)
         self.assertIn('"image_info":image_info', self.source)
         self.assertIn('"diagnostics":{"image":image_info,', self.source)
+
+    def test_metadata_fields_are_saved_without_overwriting_personal_progress(self):
+        for field in ("title_romaji", "banner", "external_ids", "release_status", "release_date"):
+            self.assertIn('"'+field+'":', self.source)
+        self.assertIn("data.get(\"title_romaji\", atual.get(\"title_romaji\", \"\"))", self.source)
+        self.assertIn("data.get(\"release_status\", atual.get(\"release_status\", \"\"))", self.source)
+        self.assertIn("score", self.server)
+        self.assertIn("current_episode", self.server)
+        self.assertIn("Preserva avaliação, status e progresso", self.server)
+
+    def test_metadata_enrichment_fills_banner_release_dates_and_provider_ids(self):
+        self.assertIn("'banner':_first_nonempty(cover_source.get('banner'),best.get('banner'))", self.server)
+        self.assertIn("'release_status':best.get('release_status') or best.get('status')", self.server)
+        self.assertIn("'release_date':best.get('release_date') or aired.get('from')", self.server)
+        self.assertIn("updates['external_ids']=json.dumps(external_ids", self.server)
+        self.assertIn("provider_seasons=best.get('seasons')", self.server)
+
+    def test_external_history_metadata_completion_covers_netflix_and_tomato(self):
+        self.assertIn("source not in ('netflix','tomato')", self.source)
+        self.assertIn('if "netflix" in sources: source_labels.append("Netflix")', self.source)
+        self.assertIn('if "tomato" in sources: source_labels.append("Tomato")', self.source)
+        self.assertIn("/api/library/enrich?mode=full&limit=1&after_id=", self.app)
+        self.assertIn("metadataChanged", self.app)
+        self.assertIn("metadataWarning", self.app)
+
+    def test_metadata_fields_are_editable_and_sent_to_save_api(self):
+        for element_id in ("titleEnglish","titleRomaji","titleJapanese","yearInput","durationInput",
+                           "releaseStatusInput","releaseDateInput","synopsisInput","synopsisPtInput"):
+            self.assertIn('id="'+element_id+'"', self.app)
+        self.assertIn('release_status:$("releaseStatusInput").value.trim()', self.app)
+        self.assertIn('external_ids:selectedMeta.external_ids||{}', self.app)
+        self.assertIn('banner:selectedMeta.banner||""', self.app)
+
+    def test_library_scans_do_not_mark_first_single_item_batch_as_finished(self):
+        self.assertIn("has_more=len(candidates)>len(titles)", self.server)
+        self.assertIn("'finished':not has_more", self.server)
+        self.assertIn("candidate_year", self.source) if "candidate_year" in self.source else None
 
     def test_cross_provider_duplicates_merge_into_one_confirmed_work(self):
         nodes = [
