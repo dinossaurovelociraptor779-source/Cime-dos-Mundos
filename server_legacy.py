@@ -85,7 +85,12 @@ OPENAI_VISION_MAX_IMAGE = 10 * 1024 * 1024
 OPENAI_RESEARCH_CACHE_TTL = 7 * 24 * 60 * 60
 TMDB_TOKEN = os.getenv("TMDB_ACCESS_TOKEN", os.getenv("TMDB_TOKEN", "")).strip()
 TMDB_API_KEY = os.getenv("TMDB_API_KEY", "").strip()
-TMDB_CONFIGURED = bool(TMDB_TOKEN or TMDB_API_KEY)
+
+def tmdb_configured():
+    """Reavalia as credenciais em runtime para suportar Vercel e testes isolados."""
+    token=str(TMDB_TOKEN or os.getenv("TMDB_ACCESS_TOKEN") or os.getenv("TMDB_TOKEN") or "").strip()
+    api_key=str(TMDB_API_KEY or os.getenv("TMDB_API_KEY") or "").strip()
+    return bool(token or api_key)
 KITSU_URL = "https://kitsu.io/api/edge"
 KITSU_TIMEOUT = 3
 SEARCH_MIN_CONFIDENCE = 62
@@ -3243,7 +3248,7 @@ def kitsu_search(query):
             cover=((a.get("posterImage") or {}).get("large") or (a.get("posterImage") or {}).get("original") or (a.get("posterImage") or {}).get("medium") or "")
             start=a.get("startDate") or ""
             year=int(start[:4]) if str(start)[:4].isdigit() else None
-            out.append({"id":row.get("id"),"title":title,"title_english":titles.get("en") or titles.get("en_jp") or "","title_japanese":titles.get("ja_jp") or "","episodes":a.get("episodeCount"),"status":a.get("status") or "","score":(float(a.get("averageRating"))/10 if a.get("averageRating") not in (None,"") else None),"year":year,"type":a.get("showType") or "TV","url":"https://kitsu.io/anime/"+str(row.get("id")),"cover":cover,"images":{"kitsu":a.get("posterImage") or {}},"season":None,"aired":{"from":start},"duration":(str(a.get("episodeLength"))+" min") if a.get("episodeLength") else "","synopsis":a.get("synopsis") or "","synopsis_pt":translate_synopsis(a.get("synopsis") or ""),"genres":[],"category":"Anime","source":"Kitsu"})
+            out.append({"id":row.get("id"),"title":title,"title_romaji":title,"title_english":titles.get("en") or titles.get("en_jp") or "","title_japanese":titles.get("ja_jp") or "","episodes":a.get("episodeCount"),"status":a.get("status") or "","score":(round(float(a.get("averageRating"))/10,1) if a.get("averageRating") not in (None,"") else None),"year":year,"type":a.get("showType") or "TV","url":"https://kitsu.io/anime/"+str(row.get("id")),"cover":cover,"images":{"kitsu":a.get("posterImage") or {}},"season":None,"aired":{"from":start},"duration":(str(a.get("episodeLength"))+" min") if a.get("episodeLength") else "","synopsis":a.get("synopsis") or "","synopsis_pt":translate_synopsis(a.get("synopsis") or ""),"genres":[],"category":"Anime","source":"Kitsu"})
         return out
     except Exception as e:
         print("Kitsu indisponível:",e); return []
@@ -3257,14 +3262,16 @@ TMDB_GENRES = {
 }
 
 def _tmdb_request(path, params=None, timeout=8):
-    if not TMDB_CONFIGURED:
+    if not tmdb_configured():
         return None
     query=dict(params or {})
     headers={"accept":"application/json","User-Agent":USER_AGENT}
-    if TMDB_TOKEN:
-        headers["Authorization"]="Bearer "+TMDB_TOKEN
-    elif TMDB_API_KEY:
-        query["api_key"]=TMDB_API_KEY
+    token=str(TMDB_TOKEN or os.getenv("TMDB_ACCESS_TOKEN") or os.getenv("TMDB_TOKEN") or "").strip()
+    api_key=str(TMDB_API_KEY or os.getenv("TMDB_API_KEY") or "").strip()
+    if token:
+        headers["Authorization"]="Bearer "+token
+    elif api_key:
+        query["api_key"]=api_key
     try:
         response=requests.get(
             "https://api.themoviedb.org/3/"+str(path).lstrip("/"),
@@ -3281,7 +3288,7 @@ def _tmdb_request(path, params=None, timeout=8):
 def tmdb_search(query, media_type="multi"):
     """Busca filmes e séries no TMDB; aceita API Read Access Token ou API key."""
     query=str(query or "").strip()
-    if not TMDB_CONFIGURED or not query:
+    if not tmdb_configured() or not query:
         return []
     if media_type not in ("movie","tv","multi"):
         media_type="multi"
@@ -3403,48 +3410,66 @@ def tmdb_details(item):
     result["external_ids"]={**(result.get("external_ids") or {}),"tmdb":str(tmdb_id)}
     return result
 
+def _result_alias_keys(item):
+    values=[]
+    for field in ("title_english","title_romaji","title","name","title_japanese"):
+        value=normalizar_texto(item.get(field) or "")
+        if value and len(value)>=3 and value not in values:
+            values.append(value)
+    return values
+
 def _merge_search_results(*groups):
-    """Combina resultados equivalentes de provedores diferentes sem duplicar a obra."""
-    merged=[]; index={}
+    """Une registros da mesma obra, mantendo IDs e procedência de cada catálogo."""
+    merged=[]
+    alias_index={}
     for group in groups:
         for raw in group or []:
             item=dict(raw or {})
-            title=str(item.get("title") or item.get("name") or "").strip()
-            english=str(item.get("title_english") or "").strip()
-            key=normalizar_texto(english or title)
-            if not key:
+            aliases=_result_alias_keys(item)
+            if not aliases:
                 continue
+            match_index=next((alias_index[key] for key in aliases if key in alias_index),None)
             source=str(item.get("source") or "catalogo").strip()
             source_ids=dict(item.get("external_ids") or {})
             if item.get("id") not in (None,""):
                 source_ids.setdefault(source.lower().replace(" ","_"),str(item.get("id")))
             item["external_ids"]=source_ids
-            if key not in index:
+            if match_index is None:
                 item["sources"]=list(dict.fromkeys([source]+list(item.get("sources") or [])))
-                index[key]=len(merged)
+                match_index=len(merged)
                 merged.append(item)
-                continue
-            target=merged[index[key]]
-            target_ids=dict(target.get("external_ids") or {})
-            target_ids.update(source_ids)
-            target["external_ids"]=target_ids
-            target["sources"]=list(dict.fromkeys(list(target.get("sources") or [target.get("source") or ""])+[source]+list(item.get("sources") or [])))
-            for field,value in item.items():
-                if field in ("external_ids","sources"):
-                    continue
-                if value in (None,"",[],{}):
-                    continue
-                if target.get(field) in (None,"",[],{}):
-                    target[field]=value
-            target["genres"]=list(dict.fromkeys(list(target.get("genres") or [])+list(item.get("genres") or [])))
-            images=dict(target.get("images") or {})
-            images.update(item.get("images") or {})
-            if images:
-                target["images"]=images
-            try:
-                target["_match_score"]=max(float(target.get("_match_score") or 0),float(item.get("_match_score") or 0))
-            except Exception:
-                pass
+            else:
+                target=merged[match_index]
+                target_ids=dict(target.get("external_ids") or {})
+                target_ids.update(source_ids)
+                target["external_ids"]=target_ids
+                target["sources"]=list(dict.fromkeys(
+                    list(target.get("sources") or [target.get("source") or ""])+
+                    [source]+list(item.get("sources") or [])
+                ))
+                for field,value in item.items():
+                    if field in ("external_ids","sources"):
+                        continue
+                    if value in (None,"",[],{}):
+                        continue
+                    if target.get(field) in (None,"",[],{}):
+                        target[field]=value
+                target["genres"]=list(dict.fromkeys(
+                    list(target.get("genres") or [])+list(item.get("genres") or [])
+                ))
+                images=dict(target.get("images") or {})
+                images.update(item.get("images") or {})
+                if images:
+                    target["images"]=images
+                try:
+                    target["_match_score"]=max(
+                        float(target.get("_match_score") or 0),
+                        float(item.get("_match_score") or 0)
+                    )
+                except Exception:
+                    pass
+            for alias in aliases:
+                alias_index[alias]=match_index
     return merged
 
 def smart_search_title(title, aliases=None, category_hint="", diagnostics=None, fast_mode=False, year_hint=None):
@@ -3475,7 +3500,7 @@ def smart_search_title(title, aliases=None, category_hint="", diagnostics=None, 
             if data:
                 for a in data.get("data",[]):
                     imgs=a.get("images") or {}; jpg=imgs.get("jpg") or {}; webp=imgs.get("webp") or {}; cover=(jpg.get("large_image_url") or webp.get("large_image_url") or jpg.get("image_url") or webp.get("image_url"))
-                    arr.append({"id":a.get("mal_id"),"title":a.get("title"),"title_english":a.get("title_english"),"title_japanese":a.get("title_japanese"),"episodes":a.get("episodes"),"status":a.get("status"),"score":a.get("score"),"year":a.get("year"),"type":a.get("type"),"url":a.get("url"),"cover":cover,"images":imgs,"season":a.get("season"),"aired":a.get("aired"),"duration":a.get("duration"),"synopsis":a.get("synopsis"),"synopsis_pt":((a.get("synopsis") or "") if fast_mode else translate_synopsis(a.get("synopsis") or "")),"genres":[g.get("name") for g in (a.get("genres") or [])],"category":"Anime","source":"Jikan"})
+                    arr.append({"id":a.get("mal_id"),"title":a.get("title"),"title_romaji":a.get("title"),"title_english":a.get("title_english"),"title_japanese":a.get("title_japanese"),"episodes":a.get("episodes"),"status":a.get("status"),"score":a.get("score"),"year":a.get("year"),"type":a.get("type"),"url":a.get("url"),"cover":cover,"images":imgs,"season":a.get("season"),"aired":a.get("aired"),"duration":a.get("duration"),"synopsis":a.get("synopsis"),"synopsis_pt":((a.get("synopsis") or "") if fast_mode else translate_synopsis(a.get("synopsis") or "")),"genres":[g.get("name") for g in (a.get("genres") or [])],"category":"Anime","source":"Jikan"})
                 cache_put(q,arr)
             trace.append({"source":"Jikan","query":q,"status":"result" if arr else "no_result","count":len(arr)})
         all_results.extend(arr)
@@ -3492,7 +3517,7 @@ def smart_search_title(title, aliases=None, category_hint="", diagnostics=None, 
         for q in queries[:2]:
             for mt in media_types:
                 arr=tmdb_search(q,mt)
-                trace.append({"source":"TMDB","query":q,"status":"result" if arr else ("not_configured" if not TMDB_CONFIGURED else "no_result"),"count":len(arr)})
+                trace.append({"source":"TMDB","query":q,"status":"result" if arr else ("not_configured" if not tmdb_configured() else "no_result"),"count":len(arr)})
                 all_results.extend(arr)
             if not anime_film and cat not in {"filme"}:
                 arr=tvmaze_search(q)
@@ -3594,7 +3619,7 @@ def smart_search_title(title, aliases=None, category_hint="", diagnostics=None, 
                 trace.append({"source":"TVMaze","query":poster_query,"status":"cover_fallback" if series_items else "no_result","count":len(series_items or [])})
             except Exception as error:
                 trace.append({"source":"TVMaze","query":poster_query,"status":"error","count":0,"detail":str(error)[:160]})
-        if TMDB_CONFIGURED and (cat in {"filme","serie","series",""} or generic_media or anime_film):
+        if tmdb_configured() and (cat in {"filme","serie","series",""} or generic_media or anime_film):
             media_types=("movie",) if anime_film else (("movie","tv") if generic_media or not cat or cat=="desenho" else (("movie",) if cat=="filme" else ("tv",)))
             for poster_query in queries[:1]:
                 for media_type in media_types:
@@ -3616,7 +3641,9 @@ def smart_search_title(title, aliases=None, category_hint="", diagnostics=None, 
         score=_title_match_score(title,item)
         for a in aliases: score=max(score,_title_match_score(a,item))
         source=item.get("source") or ""
-        bonus={"AniList":8,"Jikan":7,"Kitsu":6,"TMDB":6,"TVMaze":4}.get(source,0)
+        # Jikan/MAL é a fonte principal quando a correspondência é equivalente;
+        # AniList e Kitsu seguem como confirmação e fontes auxiliares.
+        bonus={"Jikan":10,"AniList":8,"Kitsu":6,"TMDB":9,"TVMaze":5}.get(source,0)
         score+=bonus
         if cat in {"anime","desenho"} or anime_film:
             if str(source).lower() in {"jikan","anilist","kitsu"}: score+=7
@@ -3638,7 +3665,13 @@ def smart_search_title(title, aliases=None, category_hint="", diagnostics=None, 
         if key in seen_titles: continue
         seen_titles.add(key)
         if score>=SEARCH_MIN_CONFIDENCE: ranked.append(item)
-    ranked.sort(key=lambda x:(x.get("_match_score",0),bool(x.get("episodes")),x.get("score") or 0),reverse=True)
+    ranked.sort(key=lambda x:(x.get("_match_score",0),bool(x.get("cover")),bool(x.get("episodes")),x.get("score") or 0),reverse=True)
+    ranked=_merge_search_results(ranked)
+    ranked.sort(key=lambda x:(x.get("_match_score",0),bool(x.get("cover")),bool(x.get("episodes")),x.get("score") or 0),reverse=True)
+    official=[x for x in ranked if str(x.get("source") or "").lower() not in {"reconhecimento local","repertório local"}]
+    if official:
+        official_keys={key for item in official for key in _result_alias_keys(item)}
+        ranked=[item for item in ranked if item in official or not any(key in official_keys for key in _result_alias_keys(item))]
     return ranked[:12], (ranked[0] if ranked else None)
 
 def jikan_request(endpoint,params=None,tentativas=1):
@@ -3659,7 +3692,7 @@ def anilist_search(name, translate=True):
         out=[]
         for a in r.json().get("data",{}).get("Page",{}).get("media",[]):
             t=a.get("title") or {}; cover=(a.get("coverImage") or {}).get("large")
-            out.append({"id":a.get("id"),"title":t.get("romaji") or t.get("english") or t.get("native"),"title_english":t.get("english"),"title_japanese":t.get("native"),"episodes":a.get("episodes"),"status":a.get("status"),"score":(a.get("averageScore")/10 if a.get("averageScore") else None),"year":a.get("seasonYear") or (a.get("startDate") or {}).get("year"),"type":a.get("format"),"season":a.get("season"),"duration":(str(a.get("duration"))+" min por episódio") if a.get("duration") else "","url":a.get("siteUrl"),"cover":cover,"images":{"jpg":{"large_image_url":cover,"image_url":cover}} if cover else {},"synopsis":re.sub(r"<[^>]+>","",a.get("description") or ""),"synopsis_pt":(translate_synopsis(re.sub(r"<[^>]+>","",a.get("description") or "")) if translate else re.sub(r"<[^>]+>","",a.get("description") or "")),"genres":a.get("genres") or [],"category":"Anime","source":"AniList"})
+            out.append({"id":a.get("id"),"title":t.get("romaji") or t.get("english") or t.get("native"),"title_romaji":t.get("romaji") or "","title_english":t.get("english"),"title_japanese":t.get("native"),"episodes":a.get("episodes"),"status":a.get("status"),"score":(a.get("averageScore")/10 if a.get("averageScore") else None),"year":a.get("seasonYear") or (a.get("startDate") or {}).get("year"),"type":a.get("format"),"season":a.get("season"),"duration":(str(a.get("duration"))+" min por episódio") if a.get("duration") else "","url":a.get("siteUrl"),"cover":cover,"images":{"jpg":{"large_image_url":cover,"image_url":cover}} if cover else {},"synopsis":re.sub(r"<[^>]+>","",a.get("description") or ""),"synopsis_pt":(translate_synopsis(re.sub(r"<[^>]+>","",a.get("description") or "")) if translate else re.sub(r"<[^>]+>","",a.get("description") or "")),"genres":a.get("genres") or [],"category":"Anime","source":"AniList"})
         return out
     except Exception as e: print("AniList indisponível:",e); return []
 
@@ -3987,7 +4020,7 @@ def search_anime(name, diagnostics=None):
                 for a in data.get("data",[]):
                     imgs=a.get("images") or {}; jpg=imgs.get("jpg") or {}; webp=imgs.get("webp") or {}
                     cover=(jpg.get("large_image_url") or webp.get("large_image_url") or jpg.get("image_url") or webp.get("image_url"))
-                    arr.append({"id":a.get("mal_id"),"title":a.get("title"),"title_english":a.get("title_english"),"title_japanese":a.get("title_japanese"),"episodes":a.get("episodes"),"status":a.get("status"),"score":a.get("score"),"year":a.get("year"),"type":a.get("type"),"url":a.get("url"),"cover":cover,"images":imgs,"season":a.get("season"),"aired":a.get("aired"),"duration":a.get("duration"),"synopsis":a.get("synopsis"),"synopsis_pt":translate_synopsis(a.get("synopsis") or ""),"genres":[g.get("name") for g in (a.get("genres") or [])],"category":"Anime","source":"Jikan"})
+                    arr.append({"id":a.get("mal_id"),"title":a.get("title"),"title_romaji":a.get("title"),"title_english":a.get("title_english"),"title_japanese":a.get("title_japanese"),"episodes":a.get("episodes"),"status":a.get("status"),"score":a.get("score"),"year":a.get("year"),"type":a.get("type"),"url":a.get("url"),"cover":cover,"images":imgs,"season":a.get("season"),"aired":a.get("aired"),"duration":a.get("duration"),"synopsis":a.get("synopsis"),"synopsis_pt":translate_synopsis(a.get("synopsis") or ""),"genres":[g.get("name") for g in (a.get("genres") or [])],"category":"Anime","source":"Jikan"})
             cache_put(q,arr); added=collect(arr)
             _trace_entry(trace,"Jikan",q,"result" if added else "no_result",added)
         if _decorate_and_filter(merged,q,"Anime"):
