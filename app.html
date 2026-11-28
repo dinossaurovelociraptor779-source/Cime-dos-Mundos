@@ -533,7 +533,16 @@ async function c5me(){try{const d=window.cimeSessionUser;if(d){document.getEleme
   <div class="field"><label>Episódio atual</label><input id="currentEpisode" type="number" min="0" value="0"></div>
   <div class="field"><label>Temporada atual</label><input id="currentSeason" type="number" min="1" value="1"></div>
   <div class="field"><label>Total de temporadas</label><input id="totalSeasons" type="number" min="1"></div>
-  <div class="field full"><label>🏷️ Gêneros <span class="muted">(preenchidos automaticamente pela IA)</span></label><input id="genresInput" placeholder="Romance, Fantasia, Ação"></div>
+  <div class="field full"><label>🏷️ Gêneros <span class="muted">(preenchidos automaticamente pelas fontes)</span></label><input id="genresInput" placeholder="Romance, Fantasia, Ação"></div>
+  <div class="field full"><label>🔎 Título em inglês</label><input id="titleEnglish" placeholder="Preenchido quando encontrado no catálogo"></div>
+  <div class="field full"><label>🈯 Título original / romanizado</label><input id="titleRomaji" placeholder="Nome original ou romanizado"></div>
+  <div class="field full"><label>🇯🇵 Título japonês</label><input id="titleJapanese" placeholder="Preenchido quando disponível"></div>
+  <div class="field"><label>📅 Ano de lançamento</label><input id="yearInput" type="number" min="1888" max="2200" placeholder="Ano"></div>
+  <div class="field"><label>⏱️ Duração</label><input id="durationInput" placeholder="Ex.: 24 min por episódio"></div>
+  <div class="field"><label>📡 Situação do lançamento</label><input id="releaseStatusInput" placeholder="Ex.: Em exibição, finalizado"></div>
+  <div class="field"><label>🗓️ Data de lançamento</label><input id="releaseDateInput" placeholder="AAAA-MM-DD"></div>
+  <div class="field full"><label>📖 Sinopse</label><textarea id="synopsisInput" rows="3" maxlength="6000" placeholder="Sinopse encontrada no catálogo"></textarea></div>
+  <div class="field full"><label>📖 Sinopse em português</label><textarea id="synopsisPtInput" rows="3" maxlength="6000" placeholder="Tradução disponível, quando encontrada"></textarea></div>
   <div class="field"><label>Data de início <span class="muted">(opcional)</span></label><input id="start" placeholder="DD/MM/AAAA"></div>
   <div class="field"><label>Data de término <span class="muted">(opcional)</span></label><input id="end" placeholder="DD/MM/AAAA"></div>
   <div class="field full"><label>📷 Data da foto <span class="muted">(EXIF, quando disponível)</span></label><div style="display:flex;gap:8px"><input id="photoDate" placeholder="Não encontrada" readonly style="flex:1"><button type="button" class="btn" id="usePhotoDate" disabled>Usar no término</button></div></div>
@@ -891,11 +900,36 @@ async function importHistoryFiles(){
     }
     await loadImportedHistory();
 
-    setHistoryImportProgress('Importação, organização e atualização concluídas.',100);
+    let metadataScanned=0,metadataChanged=0,metadataMissing=0,metadataWarning='';
+    try{
+      let cursor=0,metadataPass=0,metadataGuard=0;
+      while(metadataGuard++<3000){
+        const metadataResult=await api('/api/library/enrich?mode=full&limit=1&after_id='+cursor);
+        const rows=metadataResult.results||[];
+        metadataScanned+=Number(metadataResult.processed||0);
+        metadataChanged+=rows.filter(x=>x.changed).length;
+        metadataMissing+=rows.filter(x=>x.reason==='nao_encontrado'||x.reason==='sem_nome').length;
+        const next=Number(metadataResult.next_after_id||0);
+        metadataPass++;
+        if(metadataPass%3===0)setHistoryImportProgress('Completando títulos, sinopses, anos, gêneros e temporadas · '+metadataScanned+' verificados…',Math.min(99,96+Math.floor(metadataPass/120)));
+        if(!rows.length||metadataResult.finished||next<=cursor)break;
+        cursor=next;
+      }
+      if(metadataGuard>=3000)metadataWarning=' A complementação atingiu o limite de segurança; use “Procurar erros” para continuar.';
+      if(metadataScanned)await load();
+    }catch(error){
+      metadataWarning=' Alguns metadados não puderam ser completados agora; os históricos já foram preservados.';
+      console.warn('[Cime] Complemento de metadados após importação:',error);
+    }
+    await loadImportedHistory();
+
+    setHistoryImportProgress('Importação, capas e metadados verificados.',100);
     const summary=(batches.length?total+' registro(s) novo(s) · '+created+' título(s) criado(s) · '+linked+' relacionado(s) à biblioteca · '+skipped+' repetido(s) ignorado(s)'+(errors?' · '+errors+' erro(s)':'')+'.':'')+gptSummary;
     const coverSummary=coversChanged?' '+coversChanged+' capa(s) preenchida(s) automaticamente.':'';
+    const metadataSummary=metadataChanged?' '+metadataChanged+' título(s) completados com metadados.':'';
+    const metadataMissingSummary=metadataMissing?' '+metadataMissing+' obra(s) sem correspondência confirmada.':'';
     const mergeSummary=consolidation.groups_merged?' '+consolidation.groups_merged+' grupo(s) de temporadas organizados.':'';
-    if(msg)msg.textContent='Concluído! '+(summary||'Nenhum registro externo novo.')+mergeSummary+coverSummary+consolidationWarning+coverWarning;
+    if(msg)msg.textContent='Concluído! '+(summary||'Nenhum registro externo novo.')+mergeSummary+coverSummary+metadataSummary+metadataMissingSummary+consolidationWarning+coverWarning+metadataWarning;
     showToast('✅ Histórico importado e biblioteca atualizada.');
   }catch(e){
     console.error(e);
@@ -906,7 +940,7 @@ async function importHistoryFiles(){
   }
 }
 
-const CIME_CACHE_VERSION='5.0-history-complete-covers';
+const CIME_CACHE_VERSION='5.0-history-metadata-fill';
 function titleCacheKey(){
   let uid=window.cimeSessionUser?.id;
   try{if(uid==null)uid=localStorage.getItem('cime5LastUserId');}catch(_){}
@@ -1074,7 +1108,7 @@ async function patch(id,data,options={}){await api('/api/titles/'+id,{method:'PU
 function franchiseCover(x){const covers=seasonCovers(x);const fallback=x.cover||"";const all=Array.from(new Set([...(covers||[]),...(fallback?[fallback]:[])].filter(Boolean))).slice(0,3);const fav=`<button class="fav ${x.favorite?'active':''}" data-fav="${x.id}" title="Favoritar">${x.favorite?'❤️':'🤍'}</button>`;if(!all.length)return `<div class="cover placeholder">🎬${fav}</div>`;if(all.length===1)return `<div class="cover"><img loading="lazy" decoding="async" src="${esc(all[0])}" onerror="this.parentElement.classList.add('placeholder');this.remove()" alt="Capa de ${esc(x.name)}">${fav}</div>`;return `<div class="cover collage c${all.length}">${all.map(u=>`<img loading="lazy" decoding="async" src="${esc(u)}" onerror="this.remove()" alt="Capa de ${esc(x.name)}">`).join('')}${fav}</div>`}
 function renderSeasonEditor(x){const ss=seasonEntries(x);if(!$('seasonEditor'))return;const photos=Array.isArray(x.local_cover_photos)?x.local_cover_photos:[];const list=ss.length?ss:[{season:x.current_season||1,episodes:x.episodes||0,score:x.rating||'',status:x.status||'Quero assistir'}];$('seasonEditor').innerHTML=list.map(e=>{const n=Number(e.season||1);const cover=e.cover||photos.find(p=>Number(p.season||0)===n)?.path||'';return `<div class="season-edit-row" data-season="${n}" data-current-episode="${Number(e.current_episode||0)}"><div style="display:flex;align-items:center;gap:8px;min-width:74px"><b>T${n}</b>${cover?`<img src="${esc(cover)}" style="width:34px;height:48px;object-fit:cover;border-radius:6px" loading="lazy" decoding="async" onerror="this.style.display='none'">`:''}</div><input data-season-episodes type="number" min="0" value="${e.episodes??''}" placeholder="Episódios"><input data-season-score type="number" min="0" max="10" step="0.1" value="${e.score??''}" placeholder="Sua nota"><select data-season-status>${['Quero assistir','Assistindo','Concluído','Pausado','Abandonado','Aguardando','Não informado'].map(v=>`<option ${String(e.status||'Quero assistir')===v?'selected':''}>${v}</option>`).join('')}</select><span class="muted" style="font-size:11px">${cover?'📸 capa OK':'📸 sem capa'}</span><button type="button" class="btn mini" data-remove-season title="Remover temporada">🗑️</button></div>`}).join('')+`<div class="note" style="margin-top:8px">⭐ Cada temporada tem sua própria nota/status. 📸 Capas enviadas pela identificação podem ficar associadas à temporada.</div><button type="button" class="btn" id="addSeasonRow">＋ Adicionar temporada</button>`;$('seasonEditor').querySelector('#addSeasonRow').onclick=()=>{const nums=Array.from($('seasonEditor').querySelectorAll('.season-edit-row')).map(r=>Number(r.dataset.season||0));const n=(Math.max(0,...nums)+1)||1;const row=document.createElement('div');row.className='season-edit-row';row.dataset.season=n;row.dataset.currentEpisode='0';row.innerHTML=`<div style="min-width:74px"><b>T${n}</b></div><input data-season-episodes type="number" min="0" placeholder="Episódios"><input data-season-score type="number" min="0" max="10" step="0.1" placeholder="Sua nota"><select data-season-status>${['Quero assistir','Assistindo','Concluído','Pausado','Abandonado','Aguardando','Não informado'].map(v=>`<option>${v}</option>`).join('')}</select><span class="muted" style="font-size:11px">📸 sem capa</span><button type="button" class="btn mini" data-remove-season title="Remover temporada">🗑️</button>`;$('seasonEditor').insertBefore(row,$('addSeasonRow'));};$('seasonEditor').onclick=e=>{const b=e.target.closest('[data-remove-season]');if(b){const rows=$('seasonEditor').querySelectorAll('.season-edit-row');if(rows.length>1)b.closest('.season-edit-row')?.remove();else showToast('A série precisa ter pelo menos uma temporada.');}};}
 function readSeasonEditor(){return Array.from(document.querySelectorAll('.season-edit-row')).map(r=>({season:Number(r.dataset.season||1),episodes:r.querySelector('[data-season-episodes]')?.value||'',score:r.querySelector('[data-season-score]')?.value||'',status:r.querySelector('[data-season-status]')?.value||'Quero assistir',current_episode:Number(r.dataset.currentEpisode||0)}))}
-function openEdit(x){selectedCover=x.cover||'';manualCoverFile=null;if($('manualCoverInput'))$('manualCoverInput').value='';updateManualCoverPreview(selectedCover);selectedMeta={...x};$('save').dataset.id=x.id||"";$('name').value=x.name||"";$('category').value=x.category||"Anime";$('status').value=x.status||"Quero assistir";$('rating').value=x.rating??"";$('reviewNotes').value=cleanReviewNotes(x.notes||"");$('episodes').value=x.episodes??x.total_episodes??"";$('currentEpisode').value=x.current_episode??0;$('currentSeason').value=x.current_season??1;$('totalSeasons').value=x.total_seasons??"";$('start').value=x.start_date||"";$('end').value=x.end_date||"";$('favorite').value=x.favorite?"1":"0";$('genresInput').value=genresArr(x).map(g=>genrePT(g)).join(', ');renderSeasonEditor(x);openDialog('dlg')}
+function openEdit(x){selectedCover=x.cover||'';manualCoverFile=null;if($('manualCoverInput'))$('manualCoverInput').value='';updateManualCoverPreview(selectedCover);selectedMeta={...x};$('save').dataset.id=x.id||"";$('name').value=x.name||"";$('category').value=x.category||"Anime";$('status').value=x.status||"Quero assistir";$('rating').value=x.rating??"";$('reviewNotes').value=cleanReviewNotes(x.notes||"");$('episodes').value=x.episodes??x.total_episodes??"";$('currentEpisode').value=x.current_episode??0;$('currentSeason').value=x.current_season??1;$('totalSeasons').value=x.total_seasons??"";$('start').value=x.start_date||"";$('end').value=x.end_date||"";$('favorite').value=x.favorite?"1":"0";$('genresInput').value=genresArr(x).map(g=>genrePT(g)).join(', ');$('titleEnglish').value=x.title_english||"";$('titleRomaji').value=x.title_romaji||"";$('titleJapanese').value=x.title_japanese||"";$('yearInput').value=x.year??"";$('durationInput').value=x.duration||"";$('releaseStatusInput').value=x.release_status||"";$('releaseDateInput').value=x.release_date||"";$('synopsisInput').value=x.synopsis||"";$('synopsisPtInput').value=x.synopsis_pt||"";renderSeasonEditor(x);openDialog('dlg')}
 const cimeUseStore=new Map();
 let cimeUseSeq=0;
 function openDetails(a){
@@ -1240,7 +1274,7 @@ $('themeDark').onclick=()=>applyTheme('dark');$('themeLight').onclick=()=>applyT
 $('usePhotoDate')?.addEventListener('click',()=>{const v=$('photoDate')?.value||'';if(v&&$('end')){$('end').value=v;showToast('📷 Data da foto usada como término.')}});
 
 $("filter").onchange=()=>{libraryVisible=12;render()};$("genreFilter").onchange=()=>{libraryVisible=12;render()};$("add").onclick=()=>{selectedCover="";manualCoverFile=null;if($('manualCoverInput'))$('manualCoverInput').value='';updateManualCoverPreview('');selectedMeta={};$("save").dataset.id="";$("name").value="";$("rating").value="";$("reviewNotes").value="";$("episodes").value="";$("currentEpisode").value=0;$("currentSeason").value=1;$("totalSeasons").value="";$("start").value="";$("end").value="";$("favorite").value="0";$("genresInput").value="";$("status").value="Quero assistir";openDialog("dlg")};$("cancel").onclick=()=>closeDialog("dlg");
-$("save").onclick=async()=>{const button=$("save");if(button.disabled)return;button.disabled=true;button.textContent='Salvando…';try{if(manualCoverFile){const uploadedCover=await api('/api/cover-upload',{method:'POST',headers:{'Content-Type':manualCoverFile.type||'image/jpeg','X-Filename':manualCoverFile.name||'cime-cover.jpg'},body:manualCoverFile});selectedCover=uploadedCover.path||selectedCover;manualCoverFile=null;updateManualCoverPreview(selectedCover);}const id=button.dataset.id;const data={name:$("name").value.trim(),category:$("category").value,status:$("status").value,rating:$("rating").value,notes:$("reviewNotes").value.trim(),episodes:$("episodes").value,current_episode:$("currentEpisode").value,current_season:$("currentSeason").value,total_seasons:$("totalSeasons").value,start_date:$("start").value,end_date:$("end").value,favorite:$("favorite").value,cover:selectedCover,title_english:selectedMeta.title_english||"",title_japanese:selectedMeta.title_japanese||"",title_romaji:selectedMeta.title_romaji||selectedMeta.title||"",synopsis:selectedMeta.synopsis||"",synopsis_pt:selectedMeta.synopsis_pt||"",year:selectedMeta.year||"",season:selectedMeta.season||"",duration:selectedMeta.duration||"",genres:($("genresInput").value||((selectedMeta.genres||[]).join(", "))),source_id:selectedMeta.id||"",local_cover_photos:Array.isArray(selectedMeta.local_cover_photos)?selectedMeta.local_cover_photos:[],seasons_json:JSON.stringify(readSeasonEditor()),captured_at:$('photoDate')?.value||''};if(!data.name)throw new Error('Informe o nome do título.');if(id){await patch(id,data);}else{await api('/api/titles',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});}closeDialog("dlg");await load();if(!id){const key=String(data.name||'').trim().toLocaleLowerCase('pt-BR');const saved=titles.find(x=>String(x.name||'').trim().toLocaleLowerCase('pt-BR')===key);if(saved)void enrichSavedTitle(saved.id);}showToast('✅ Título salvo na biblioteca.');}catch(e){showToast('❌ Não foi possível salvar: '+(e?.message||'erro desconhecido'));console.error('Cime: falha ao salvar título',e);}finally{button.disabled=false;button.textContent='Salvar';}};
+$("save").onclick=async()=>{const button=$("save");if(button.disabled)return;button.disabled=true;button.textContent='Salvando…';try{if(manualCoverFile){const uploadedCover=await api('/api/cover-upload',{method:'POST',headers:{'Content-Type':manualCoverFile.type||'image/jpeg','X-Filename':manualCoverFile.name||'cime-cover.jpg'},body:manualCoverFile});selectedCover=uploadedCover.path||selectedCover;manualCoverFile=null;updateManualCoverPreview(selectedCover);}const id=button.dataset.id;const data={name:$("name").value.trim(),category:$("category").value,status:$("status").value,rating:$("rating").value,notes:$("reviewNotes").value.trim(),episodes:$("episodes").value,current_episode:$("currentEpisode").value,current_season:$("currentSeason").value,total_seasons:$("totalSeasons").value,start_date:$("start").value,end_date:$("end").value,favorite:$("favorite").value,cover:selectedCover,banner:selectedMeta.banner||"",external_ids:selectedMeta.external_ids||{},title_english:$("titleEnglish").value.trim(),title_japanese:$("titleJapanese").value.trim(),title_romaji:$("titleRomaji").value.trim(),synopsis:$("synopsisInput").value.trim(),synopsis_pt:$("synopsisPtInput").value.trim(),release_status:$("releaseStatusInput").value.trim(),release_date:$("releaseDateInput").value.trim(),year:$("yearInput").value||"",season:selectedMeta.season||"",duration:$("durationInput").value.trim(),genres:($("genresInput").value||((selectedMeta.genres||[]).join(", "))),source_id:selectedMeta.id||"",local_cover_photos:Array.isArray(selectedMeta.local_cover_photos)?selectedMeta.local_cover_photos:[],seasons_json:JSON.stringify(readSeasonEditor()),captured_at:$('photoDate')?.value||''};if(!data.name)throw new Error('Informe o nome do título.');if(id){await patch(id,data);}else{await api('/api/titles',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});}closeDialog("dlg");await load();if(!id){const key=String(data.name||'').trim().toLocaleLowerCase('pt-BR');const saved=titles.find(x=>String(x.name||'').trim().toLocaleLowerCase('pt-BR')===key);if(saved)void enrichSavedTitle(saved.id);}showToast('✅ Título salvo na biblioteca.');}catch(e){showToast('❌ Não foi possível salvar: '+(e?.message||'erro desconhecido'));console.error('Cime: falha ao salvar título',e);}finally{button.disabled=false;button.textContent='Salvar';}};
 async function importReviewRecords(file){
   if(!file)return;
   if(file.size>12*1024*1024)throw new Error('O arquivo JSON ultrapassa o limite de 12 MB.');
@@ -1810,10 +1844,31 @@ $("animeDetails").onclick=e=>{
    if(existing){
      const ss=seasonEntries(existing), by={};
      ss.forEach(e=>by[Number(e.season||1)]=e);
-     by[season]={...(by[season]||{season}),season,episodes:x.episodes??by[season]?.episodes??'',score:by[season]?.score??x.score??'',status:by[season]?.status||'Quero assistir',cover:safeCover||by[season]?.cover||coverOf(existing),season_name:x.season||by[season]?.season_name||''};
-     openEdit({...existing,title_romaji:existing.title_romaji||originalName,genres:mergedGenres,current_season:season,total_seasons:Math.max(Number(existing.total_seasons||1),season),captured_at:captured,start_date:existing.start_date||captured,end_date:existing.end_date||'',seasons_json:JSON.stringify(Object.values(by)),local_cover_photos:Array.isArray(existing.local_cover_photos)?existing.local_cover_photos:[]});
+     const incomingSeasons=Array.isArray(x.seasons)?x.seasons:[];
+     for(const raw of incomingSeasons){
+       const n=Math.max(1,Number(raw.season||raw.season_number)||1),old=by[n]||{};
+       const merged={...old,season:n};
+       for(const [key,value] of Object.entries(raw)){
+         if(value===null||value===undefined||value===''||Array.isArray(value)&&!value.length)continue;
+         if(['score','status','current_episode','watched_count'].includes(key)&&old[key]!==null&&old[key]!==undefined&&old[key]!=='')continue;
+         if(old[key]===null||old[key]===undefined||old[key]==='')merged[key]=value;
+       }
+       by[n]=merged;
+     }
+     const oldSeason=by[season]||{};
+     by[season]={...oldSeason,season,episodes:x.episodes??oldSeason.episodes??'',score:oldSeason.score??x.score??'',status:oldSeason.status||'Quero assistir',cover:safeCover||oldSeason.cover||coverOf(existing),season_name:x.season||oldSeason.season_name||''};
+     const mergedExternal={...(existing.external_ids||{}),...(x.external_ids||{})};
+     const knownSeasons=Object.values(by);
+     const totalSeasons=Math.max(Number(existing.total_seasons||1),Number(x.total_seasons||0),...knownSeasons.map(e=>Number(e.season)||1));
+     openEdit({...existing,title_romaji:existing.title_romaji||originalName,title_english:existing.title_english||x.title_english,title_japanese:existing.title_japanese||x.title_japanese,year:existing.year||x.year,duration:existing.duration||x.duration,release_status:existing.release_status||x.release_status,release_date:existing.release_date||x.release_date,synopsis:existing.synopsis||x.synopsis,synopsis_pt:existing.synopsis_pt||x.synopsis_pt,banner:existing.banner||x.banner,external_ids:mergedExternal,genres:mergedGenres,current_season:season,total_seasons:totalSeasons,captured_at:captured,start_date:existing.start_date||captured,end_date:existing.end_date||'',seasons_json:JSON.stringify(knownSeasons),local_cover_photos:Array.isArray(existing.local_cover_photos)?existing.local_cover_photos:[]});
    }else{
-     openEdit({name:displayName,category:x.category||typePT(x.type)||'Anime',status:'Quero assistir',rating:x.score??'',episodes:x.episodes??'',current_episode:0,current_season:season,total_seasons:season,start_date:captured||'',end_date:'',favorite:0,cover:safeCover,local_cover_photos:[],title_english:x.title_english||displayName,title_japanese:x.title_japanese||'',title_romaji:originalName,synopsis:x.synopsis||x.synopsis_pt||'',synopsis_pt:x.synopsis_pt||x.synopsis||'',year:x.year||'',season:x.season||'',duration:x.duration||'',genres:x.genres||[],captured_at:captured,seasons_json:JSON.stringify([{season,episodes:x.episodes??'',score:x.score??'',status:'Quero assistir',cover:safeCover,season_name:x.season||''}]),id:''});
+     const incomingSeasons=Array.isArray(x.seasons)?x.seasons:[];
+     const by={};
+     for(const raw of incomingSeasons){const n=Math.max(1,Number(raw.season||raw.season_number)||1);by[n]={...raw,season:n,status:raw.status||'Quero assistir'};}
+     if(!by[season])by[season]={season,episodes:x.episodes??'',score:x.score??'',status:'Quero assistir',cover:safeCover,season_name:x.season||''};
+     const knownSeasons=Object.values(by).sort((a,b)=>a.season-b.season);
+     const totalSeasons=Math.max(Number(x.total_seasons||0),...knownSeasons.map(e=>Number(e.season)||1),season);
+     openEdit({name:displayName,category:x.category||typePT(x.type)||'Anime',status:'Quero assistir',rating:'',episodes:x.episodes??'',current_episode:0,current_season:season,total_seasons:totalSeasons,start_date:captured||'',end_date:'',favorite:0,cover:safeCover,banner:x.banner||'',external_ids:x.external_ids||{},local_cover_photos:[],title_english:x.title_english||displayName,title_japanese:x.title_japanese||'',title_romaji:originalName,synopsis:x.synopsis||'',synopsis_pt:x.synopsis_pt||'',release_status:x.release_status||x.status||'',release_date:x.release_date||'',year:x.year||'',season:x.season||'',duration:x.duration||'',genres:x.genres||[],captured_at:captured,seasons_json:JSON.stringify(knownSeasons),id:''});
    }
    showToast('✅ Anime carregado. Confira os dados e salve.');
  }catch(err){console.error(err);showToast('❌ Não foi possível abrir os dados encontrados. Tente identificar novamente.');}
