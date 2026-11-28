@@ -894,7 +894,7 @@ class Gateway(BaseHTTPRequestHandler):
                 'browser_ocr_fallback':True,
                 'scene_search_available':True,
                 'scene_search_scope':'capturas de cenas de anime em proporção paisagem',
-                'cover_sources':['Jikan','AniList','Kitsu','TVMaze']+(['TMDB'] if getattr(legacy,'TMDB_TOKEN','') else []),
+                'cover_sources':['Jikan','AniList','Kitsu','TVMaze']+(['TMDB'] if legacy.tmdb_configured() else []),
                 'catalog':catalog
             })
         if path.startswith('/api/') or path.startswith('/media/'):
@@ -1262,17 +1262,25 @@ def _source_ref(item):
 
 def _tmdb_details_for_cover(item):
     """Detalhes de TMDB focados em poster e posters por temporada."""
-    if not getattr(legacy, 'TMDB_TOKEN', ''): return None
+    if not legacy.tmdb_configured(): return None
+    token=str(getattr(legacy,'TMDB_TOKEN','') or os.getenv('TMDB_ACCESS_TOKEN') or os.getenv('TMDB_TOKEN') or '').strip()
+    api_key=str(getattr(legacy,'TMDB_API_KEY','') or os.getenv('TMDB_API_KEY') or '').strip()
     sid=str(item.get('id') or '')
     if sid.startswith('tmdb:'): sid=sid.split(':',1)[1]
     if not sid.isdigit(): return None
     cat=str(item.get('category') or '').strip().lower()
     media='tv' if cat in ('série','serie','desenho') or str(item.get('type') or '').upper() in ('TV','TVD') else 'movie'
     try:
+        params={'language':'pt-BR'}
+        headers={'accept':'application/json','User-Agent':legacy.USER_AGENT}
+        if token:
+            headers['Authorization']='Bearer '+token
+        elif api_key:
+            params['api_key']=api_key
         r=legacy.requests.get(
             f'https://api.themoviedb.org/3/{media}/{sid}',
-            params={'language':'pt-BR'},
-            headers={'Authorization':'Bearer '+legacy.TMDB_TOKEN,'accept':'application/json','User-Agent':legacy.USER_AGENT},
+            params=params,
+            headers=headers,
             timeout=8
         )
         if not r.ok: return None
@@ -1284,8 +1292,8 @@ def _tmdb_details_for_cover(item):
             try:
                 ir=legacy.requests.get(
                     f'https://api.themoviedb.org/3/{media}/{sid}/images',
-                    params={'include_image_language':'pt,en,null'},
-                    headers={'Authorization':'Bearer '+legacy.TMDB_TOKEN,'accept':'application/json','User-Agent':legacy.USER_AGENT},
+                    params={'include_image_language':'pt,en,null',**({'api_key':api_key} if api_key and not token else {})},
+                    headers=headers,
                     timeout=8
                 )
                 if ir.ok:
@@ -1609,6 +1617,7 @@ def _safe_enrich_title(row, mode='full', force_cover=False):
         'cover':_first_nonempty(cover_source.get('cover'), ((cover_source.get('images') or {}).get('jpg') or {}).get('large_image_url') if isinstance(cover_source.get('images'),dict) else ''),
         'title_english':best.get('title_english'),
         'title_japanese':best.get('title_japanese'),
+        'title_romaji':best.get('title_romaji') or (best.get('title') if best.get('title')!=best.get('title_english') else ''),
         'synopsis':best.get('synopsis'),
         'synopsis_pt':_first_nonempty(best.get('synopsis_pt'),best.get('synopsis')),
         'year':best.get('year'),
