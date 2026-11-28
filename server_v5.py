@@ -578,14 +578,15 @@ class Gateway(BaseHTTPRequestHandler):
                     not x.get('episodes') and not x.get('total_episodes'),
                     not x.get('source_id'),
                 ])
-            titles=[x for x in titles if (not target_id or int(x.get('id') or 0)==target_id) and int(x.get('id') or 0)>after_id and incomplete(x)]
-            titles=sorted(titles,key=lambda x:int(x.get('id') or 0))[:limit]
+            candidates=[x for x in titles if (not target_id or int(x.get('id') or 0)==target_id) and int(x.get('id') or 0)>after_id and incomplete(x)]
+            titles=sorted(candidates,key=lambda x:int(x.get('id') or 0))[:limit]
+            has_more=len(candidates)>len(titles)
             out=[]
             for row in titles:
                 try: out.append(_safe_enrich_title(row,mode=mode))
                 except Exception as e: out.append({'id':row.get('id'),'name':row.get('name'),'changed':False,'reason':'erro','detail':str(e)[:240]})
             next_after=int(titles[-1].get('id') or after_id) if titles else after_id
-            return self.send_json({'success':True,'processed':len(out),'results':out,'after_id':after_id,'next_after_id':next_after,'finished':not bool(titles) or len(titles)<limit})
+            return self.send_json({'success':True,'processed':len(out),'results':out,'after_id':after_id,'next_after_id':next_after,'finished':not has_more})
         if path=='/api/library/covers':
             u=require(self)
             if not u:return
@@ -601,14 +602,15 @@ class Gateway(BaseHTTPRequestHandler):
                 except Exception: ss=[]
                 missing_season=any(isinstance(e,dict) and not e.get('cover') for e in ss) if ss else False
                 return not x.get('cover') or missing_season
-            titles=[x for x in titles if int(x.get('id') or 0)>after_id and needs_cover(x)]
-            titles=sorted(titles,key=lambda x:int(x.get('id') or 0))[:limit]
+            candidates=[x for x in titles if int(x.get('id') or 0)>after_id and needs_cover(x)]
+            titles=sorted(candidates,key=lambda x:int(x.get('id') or 0))[:limit]
+            has_more=len(candidates)>len(titles)
             out=[]
             for row in titles:
                 try: out.append(_safe_enrich_title(row,force_cover=force_cover))
                 except Exception as e: out.append({'id':row.get('id'),'name':row.get('name'),'changed':False,'reason':'erro','detail':str(e)[:240]})
             next_after=int(titles[-1].get('id') or after_id) if titles else after_id
-            return self.send_json({'success':True,'processed':len(out),'results':out,'after_id':after_id,'next_after_id':next_after,'finished':not bool(titles) or len(titles)<limit})
+            return self.send_json({'success':True,'processed':len(out),'results':out,'after_id':after_id,'next_after_id':next_after,'finished':not has_more})
 
         if path=='/api/qr':
             try:
