@@ -961,6 +961,7 @@ def init_db():
         "last_watched_at": "TEXT DEFAULT ''",
         "title_english": "TEXT DEFAULT ''",
         "title_japanese": "TEXT DEFAULT ''",
+        "title_romaji": "TEXT DEFAULT ''",
         "synopsis": "TEXT DEFAULT ''",
         "year": "INTEGER",
         "season": "TEXT DEFAULT ''",
@@ -1783,9 +1784,9 @@ def add_title(data):
         INSERT INTO titles(
             name, category, status, rating, start_date, end_date, cover,
             notes, episodes, current_episode, current_season, total_seasons,
-            favorite, last_watched_at, watch_rate, completed_at, title_english, title_japanese, synopsis, synopsis_pt,
+            favorite, last_watched_at, watch_rate, completed_at, title_english, title_japanese, title_romaji, synopsis, synopsis_pt,
             year, season, duration, genres, source_id, franchise_key, season_covers, seasons_json, total_episodes, local_cover_photos, cover_collage, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     """, (
         name,
         data.get("category", "Anime"),
@@ -1805,6 +1806,7 @@ def add_title(data):
         end_date if status == "Concluído" else "",
         data.get("title_english", ""),
         data.get("title_japanese", ""),
+        data.get("title_romaji", ""),
         data.get("synopsis", ""),
         data.get("synopsis_pt", ""),
         _int_or_none(data.get("year"), None),
@@ -1943,7 +1945,7 @@ def update_title(title_id, data):
         UPDATE titles SET
             name=?, category=?, status=?, rating=?, start_date=?, end_date=?, cover=?, notes=?,
             episodes=?, current_episode=?, current_season=?, total_seasons=?, favorite=?,
-            last_watched_at=?, watch_rate=?, completed_at=?, title_english=?, title_japanese=?, synopsis=?, synopsis_pt=?, year=?, season=?,
+            last_watched_at=?, watch_rate=?, completed_at=?, title_english=?, title_japanese=?, title_romaji=?, synopsis=?, synopsis_pt=?, year=?, season=?,
             duration=?, genres=?, source_id=?, season_covers=?, seasons_json=?, total_episodes=?, local_cover_photos=?, cover_collage=?
         WHERE id=?
     """, (
@@ -1965,6 +1967,7 @@ def update_title(title_id, data):
         completed_at,
         data.get("title_english", atual.get("title_english", "")),
         data.get("title_japanese", atual.get("title_japanese", "")),
+        data.get("title_romaji", atual.get("title_romaji", "")),
         data.get("synopsis", atual.get("synopsis", "")),
         data.get("synopsis_pt", atual.get("synopsis_pt", "")),
         _int_or_none(data.get("year", atual.get("year")), atual.get("year")),
