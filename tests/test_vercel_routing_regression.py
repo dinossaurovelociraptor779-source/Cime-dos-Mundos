@@ -19,6 +19,10 @@ class VercelRoutingRegressionTests(unittest.TestCase):
         cls.server = (ROOT / "server_v5.py").read_text(encoding="utf-8")
         cls.legacy = (ROOT / "server_legacy.py").read_text(encoding="utf-8")
 
+    def test_external_release_status_is_not_user_watch_status(self):
+        self.assertIn('FINISHED:"Finalizado"', self.app)
+        self.assertIn('Lançamento:', self.app)
+
     def test_frontend_uses_canonical_api_paths(self):
         start = self.index.index("function cimeBackendPath(path){")
         end = self.index.index("\n}", start) + 2
