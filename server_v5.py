@@ -1313,8 +1313,32 @@ def _tmdb_details_for_cover(item):
             n=season.get('season_number')
             if n is None or int(n)==0: continue
             p=season.get('poster_path')
-            seasons.append({'season':int(n),'episodes':season.get('episode_count'),'cover':('https://image.tmdb.org/t/p/w780'+str(p)) if p else ''})
-        return {'cover':poster,'seasons':seasons,'id':'tmdb:'+sid,'source':'TMDB'}
+            seasons.append({
+                'season':int(n),'name':season.get('name') or ('Temporada '+str(n)),
+                'season_name':season.get('name') or '',
+                'episodes':season.get('episode_count'),
+                'year':int(str(season.get('air_date') or '')[:4]) if str(season.get('air_date') or '')[:4].isdigit() else None,
+                'cover':('https://image.tmdb.org/t/p/w780'+str(p)) if p else ''
+            })
+        backdrop=d.get('backdrop_path') or ''
+        runtime=d.get('runtime')
+        if runtime is None:
+            run_times=d.get('episode_run_time') or []
+            runtime=run_times[0] if run_times else None
+        release_date=d.get('release_date') or d.get('first_air_date') or ''
+        genres=[g.get('name') for g in d.get('genres') or [] if isinstance(g,dict) and g.get('name')]
+        external=dict(d.get('external_ids') or {})
+        external['tmdb']=sid
+        return {
+            'cover':poster,
+            'banner':('https://image.tmdb.org/t/p/w1280'+str(backdrop)) if backdrop else '',
+            'seasons':seasons,'total_seasons':d.get('number_of_seasons'),
+            'duration':(str(runtime)+' min por episódio') if runtime and d.get('episode_run_time') else ((str(runtime)+' min') if runtime else ''),
+            'release_status':d.get('status') or '', 'release_date':release_date,
+            'year':int(release_date[:4]) if str(release_date)[:4].isdigit() else None,
+            'genres':genres,'synopsis':d.get('overview') or '',
+            'external_ids':external,'id':'tmdb:'+sid,'source':'TMDB'
+        }
     except Exception as e:
         return None
 
@@ -1411,7 +1435,13 @@ def _deep_verify_candidate(best, diagnostics):
     elif source=='TMDB' or str(sid).startswith('tmdb:'):
         d=_tmdb_details_for_cover(item)
         if d:
-            if d.get('cover') and not item.get('cover'): item['cover']=d['cover']
+            for field in ('cover','banner','duration','release_status','release_date','year','genres','synopsis','total_seasons','external_ids'):
+                value=d.get(field)
+                if value not in (None,'',[],{}):
+                    if field in ('genres','external_ids'):
+                        item[field]=value
+                    elif not item.get(field):
+                        item[field]=value
             item['_tmdb_seasons']=d.get('seasons') or []
             diagnostics.append({'source':'TMDB detalhes','query':str(sid),'status':'detail_ok','count':1})
     return item
@@ -1613,8 +1643,10 @@ def _safe_enrich_title(row, mode='full', force_cover=False):
                     if not row.get('synopsis'):
                         updates['synopsis']=simple
     # Modo completo só preenche lacunas e nunca inclui avaliação pessoal.
+    aired=best.get('aired') if isinstance(best.get('aired'),dict) else {}
     scalar_map={
         'cover':_first_nonempty(cover_source.get('cover'), ((cover_source.get('images') or {}).get('jpg') or {}).get('large_image_url') if isinstance(cover_source.get('images'),dict) else ''),
+        'banner':_first_nonempty(cover_source.get('banner'),best.get('banner')),
         'title_english':best.get('title_english'),
         'title_japanese':best.get('title_japanese'),
         'title_romaji':best.get('title_romaji') or (best.get('title') if best.get('title')!=best.get('title_english') else ''),
@@ -1625,6 +1657,8 @@ def _safe_enrich_title(row, mode='full', force_cover=False):
         'genres':_genre_string(best.get('genres')),
         'season':_season_label(best.get('season')),
         'episodes':best.get('episodes'),
+        'release_status':best.get('release_status') or best.get('status'),
+        'release_date':best.get('release_date') or aired.get('from') or aired.get('to') or '',
     }
     if mode!='names_synopses':
         for field,val in scalar_map.items():
@@ -1639,9 +1673,63 @@ def _safe_enrich_title(row, mode='full', force_cover=False):
                     try: val=int(float(val))
                     except Exception: continue
                 updates[field]=val
+    if mode!='names_synopses':
+        # IDs externos podem coexistir sem substituir os já guardados.
+        old_external=row.get('external_ids') or '{}'
+        try: external_ids=json.loads(old_external) if isinstance(old_external,str) else dict(old_external)
+        except Exception: external_ids={}
+        if not isinstance(external_ids,dict): external_ids={}
+        incoming_ids=best.get('external_ids') if isinstance(best.get('external_ids'),dict) else {}
+        external_ids.update({str(k):str(v) for k,v in incoming_ids.items() if v not in (None,'')})
+        source_name=str(best.get('source') or '').strip().lower().replace(' ','_')
+        if best.get('id') not in (None,'') and source_name:
+            external_ids.setdefault(source_name,str(best.get('id')))
+        if external_ids:
+            updates['external_ids']=json.dumps(external_ids,ensure_ascii=False)
     if mode!='names_synopses' and not row.get('source_id'):
         ref=_source_ref(best)
         if ref: updates['source_id']=ref
+    provider_seasons=best.get('seasons') or best.get('_tmdb_seasons') or cover_source.get('seasons') or cover_source.get('_tmdb_seasons') or []
+    if mode!='names_synopses' and isinstance(provider_seasons,list) and provider_seasons:
+        season_map={int(e.get('season') or 1):dict(e) for e in _season_items_from_row(row)}
+        for raw_season in provider_seasons[:40]:
+            if not isinstance(raw_season,dict):
+                continue
+            try: number=max(1,int(raw_season.get('season') or raw_season.get('season_number') or 1))
+            except Exception: continue
+            old=season_map.get(number,{})
+            merged=dict(old)
+            for field,value in raw_season.items():
+                if value in (None,'',[],{}):
+                    continue
+                # Preserva avaliação, status e progresso já escolhidos pelo usuário.
+                if field in ('score','status','current_episode','watched_count') and old.get(field) not in (None,''):
+                    continue
+                if field=='cover' and old.get('cover'):
+                    continue
+                if old.get(field) in (None,'',[],{}):
+                    merged[field]=value
+            merged['season']=number
+            season_map[number]=merged
+        season_updates=[season_map[k] for k in sorted(season_map)]
+        if not row.get('total_seasons'):
+            total=max([int(x.get('season') or 1) for x in season_updates] or [0])
+            if total: updates['total_seasons']=total
+        if season_updates:
+            updates['seasons_json']=json.dumps(season_updates,ensure_ascii=False)
+            updates['season_covers']=json.dumps([x.get('cover') for x in season_updates if x.get('cover')],ensure_ascii=False)
+            if not updates.get('episodes'):
+                first=next((x.get('episodes') for x in season_updates if int(x.get('season') or 1)==1 and x.get('episodes') not in (None,'')),None)
+                if first is not None:
+                    try: updates['episodes']=int(first)
+                    except Exception: pass
+            if not updates.get('total_episodes'):
+                totals=[]
+                for x in season_updates:
+                    try:
+                        if x.get('episodes') not in (None,''): totals.append(int(x['episodes']))
+                    except Exception: pass
+                if totals: updates['total_episodes']=sum(totals)
     if mode!='names_synopses' and not row.get('total_episodes') and best.get('episodes') not in (None,''):
         try: updates['total_episodes']=int(float(best.get('episodes')))
         except Exception: pass
@@ -1661,9 +1749,6 @@ def _safe_enrich_title(row, mode='full', force_cover=False):
     # Temporadas de anime: mantém a informação textual original e tenta completar a posição atual.
     if mode!='names_synopses' and category in ('Anime','Desenho') and not row.get('current_season') and best.get('season_number'):
         try: updates['current_season']=int(best.get('season_number'))
-        except Exception: pass
-    if mode!='names_synopses' and category in ('Anime','Desenho') and not row.get('total_seasons') and best.get('season_number'):
-        try: updates['total_seasons']=int(best.get('season_number'))
         except Exception: pass
     if mode!='names_synopses':
         # Guarda a procedência sem criar coluna nova.
