@@ -174,6 +174,25 @@ class SmartVisionRegressionTests(unittest.TestCase):
         self.assertIn('"image_info":image_info', self.source)
         self.assertIn('"diagnostics":{"image":image_info,', self.source)
 
+    def test_cross_provider_duplicates_merge_into_one_confirmed_work(self):
+        nodes = [
+            node for node in self.tree.body
+            if isinstance(node, ast.FunctionDef) and node.name in {"_result_alias_keys", "_merge_search_results"}
+        ]
+        namespace = {
+            "normalizar_texto": lambda value: re.sub(r"[^a-z0-9 ]+", " ", str(value or "").lower()).strip()
+        }
+        exec(compile(ast.Module(body=nodes, type_ignores=[]), "server_legacy.py", "exec"), namespace)
+        merge = namespace["_merge_search_results"]
+        rows = merge([
+            {"id": 123, "title": "Yuusha Party wo Tsuihou Sareta Beast Tamer", "title_english": "Beast Tamer", "year": 2022, "source": "AniList", "score": 7.0, "cover": "https://example.test/anilist.jpg"},
+            {"id": "456", "title": "Yuusha Party wo Tsuihou Sareta Beast Tamer", "title_english": "Beast Tamer", "year": 2022, "source": "Kitsu", "score": 7.023999999999999, "cover": "https://example.test/kitsu.jpg"},
+        ])
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(set(rows[0]["sources"]), {"AniList", "Kitsu"})
+        self.assertIn("anilist", rows[0]["external_ids"])
+        self.assertIn("kitsu", rows[0]["external_ids"])
+
     def test_provider_results_are_merged_by_english_and_romanized_aliases(self):
         self.assertIn("def _result_alias_keys(item):", self.source)
         self.assertIn('"title_english","title_romaji","title","name","title_japanese"', self.source)
