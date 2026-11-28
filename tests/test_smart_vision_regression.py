@@ -188,7 +188,8 @@ class SmartVisionRegressionTests(unittest.TestCase):
     def test_metadata_enrichment_fills_banner_release_dates_and_provider_ids(self):
         self.assertIn("'banner':_first_nonempty(cover_source.get('banner'),best.get('banner'))", self.server)
         self.assertIn("'release_status':best.get('release_status') or best.get('status')", self.server)
-        self.assertIn("'release_date':best.get('release_date') or aired.get('from')", self.server)
+        self.assertIn("aired_from=aired.get('from') or aired.get('to')", self.server)
+        self.assertIn("'release_date':best.get('release_date') or aired_from", self.server)
         self.assertIn("updates['external_ids']=json.dumps(external_ids", self.server)
         self.assertIn("provider_seasons=best.get('seasons')", self.server)
 
