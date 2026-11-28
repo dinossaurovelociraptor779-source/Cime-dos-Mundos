@@ -1273,7 +1273,7 @@ def _tmdb_details_for_cover(item):
     cat=str(item.get('category') or '').strip().lower()
     media='tv' if cat in ('série','serie','desenho') or str(item.get('type') or '').upper() in ('TV','TVD') else 'movie'
     try:
-        params={'language':'pt-BR'}
+        params={'language':'pt-BR','append_to_response':'external_ids'}
         headers={'accept':'application/json','User-Agent':legacy.USER_AGENT}
         if token:
             headers['Authorization']='Bearer '+token
@@ -1646,6 +1646,9 @@ def _safe_enrich_title(row, mode='full', force_cover=False):
                         updates['synopsis']=simple
     # Modo completo só preenche lacunas e nunca inclui avaliação pessoal.
     aired=best.get('aired') if isinstance(best.get('aired'),dict) else {}
+    aired_from=aired.get('from') or aired.get('to') or ''
+    if isinstance(aired_from,dict):
+        aired_from=aired_from.get('date') or aired_from.get('string') or ''
     scalar_map={
         'cover':_first_nonempty(cover_source.get('cover'), ((cover_source.get('images') or {}).get('jpg') or {}).get('large_image_url') if isinstance(cover_source.get('images'),dict) else ''),
         'banner':_first_nonempty(cover_source.get('banner'),best.get('banner')),
@@ -1660,7 +1663,7 @@ def _safe_enrich_title(row, mode='full', force_cover=False):
         'season':_season_label(best.get('season')),
         'episodes':best.get('episodes'),
         'release_status':best.get('release_status') or best.get('status'),
-        'release_date':best.get('release_date') or aired.get('from') or aired.get('to') or '',
+        'release_date':best.get('release_date') or aired_from,
     }
     if mode!='names_synopses':
         for field,val in scalar_map.items():
