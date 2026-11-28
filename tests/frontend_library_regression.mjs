@@ -124,7 +124,7 @@ assert.doesNotMatch(context.card(movie), /📚 T1/);
 assert.match(core, /const currentTotal=currentSeasonEpisodeTotal\(x,cs\)/);
 assert.match(app, /const currentTotal=currentSeasonEpisodeTotal\(x,currentSeason\)/);
 assert.match(app, /field\("Nota pessoal",x\.rating/);
-assert.match(app, /String\(x\.notes\|\|""\)\.trim\(\)/);
+assert.match(app, /cleanReviewNotes\(x\.notes\)\.replace\(/);
 
 for (const [filename, source] of [["app.html", app], ["app_core.html", core]]) {
   const scripts = [...source.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi)]
