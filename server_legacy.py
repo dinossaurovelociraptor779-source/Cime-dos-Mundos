@@ -3432,6 +3432,25 @@ def _merge_search_results(*groups):
             if not aliases:
                 continue
             match_index=next((alias_index[key] for key in aliases if key in alias_index),None)
+            # Algumas APIs devolvem o mesmo anime com pequenas diferenças de pontuação,
+            # subtítulo ou transliteração. Fazemos uma segunda comparação conservadora
+            # para não mostrar AniList e Kitsu como duas obras diferentes.
+            if match_index is None:
+                from difflib import SequenceMatcher
+                candidate_names=[normalizar_texto(item.get(k) or "") for k in ("title","title_english","title_romaji")]
+                candidate_names=[v for v in candidate_names if len(v)>=8]
+                candidate_year=item.get("year")
+                for idx,existing in enumerate(merged):
+                    if normalizar_texto(item.get("category") or "") not in ("",normalizar_texto(existing.get("category") or "")):
+                        continue
+                    existing_year=existing.get("year")
+                    if candidate_year and existing_year and str(candidate_year)[:4]!=str(existing_year)[:4]:
+                        continue
+                    existing_names=[normalizar_texto(existing.get(k) or "") for k in ("title","title_english","title_romaji")]
+                    existing_names=[v for v in existing_names if len(v)>=8]
+                    if any(SequenceMatcher(None,a,b).ratio()>=0.94 for a in candidate_names for b in existing_names):
+                        match_index=idx
+                        break
             source=str(item.get("source") or "catalogo").strip()
             source_ids=dict(item.get("external_ids") or {})
             if item.get("id") not in (None,""):
@@ -3664,6 +3683,11 @@ def smart_search_title(title, aliases=None, category_hint="", diagnostics=None, 
         except Exception:
             pass
         item["_match_score"]=round(score,2)
+        try:
+            if item.get("score") not in (None, ""):
+                item["score"]=round(float(item["score"]),1)
+        except (TypeError,ValueError):
+            item["score"]=None
         key=(normalizar_texto(item.get("title") or ""),normalizar_texto(item.get("title_english") or ""),item.get("source"))
         if key in seen_titles: continue
         seen_titles.add(key)
