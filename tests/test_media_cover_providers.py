@@ -1,6 +1,8 @@
 import io
 import json
 import unittest
+import tempfile
+from pathlib import Path
 from unittest.mock import patch
 
 from PIL import Image
@@ -36,6 +38,46 @@ class ImageRouteRegressionTests(unittest.TestCase):
 
     def test_invalid_image_is_not_sent_to_scene_search(self):
         self.assertFalse(legacy.is_trace_moe_screenshot_candidate(b"not-an-image"))
+
+
+class StreamingHistoryImportRegressionTests(unittest.TestCase):
+    def test_netflix_and_tomato_import_two_seasons_into_one_title(self):
+        old_db,old_media=legacy.DB,legacy.MEDIA
+        with tempfile.TemporaryDirectory() as temp:
+            try:
+                legacy.DB=Path(temp)/"streaming-test.db"
+                legacy.MEDIA=Path(temp)/"media"
+                legacy.MEDIA.mkdir(parents=True,exist_ok=True)
+                legacy.init_db()
+                for source in ("netflix","tomato"):
+                    entries=[
+                        {"title":"Arcane: Season 1","watched_at":"2024-01-02T20:00:00","profile":"Miguel"},
+                        {"title":"Arcane: Season 2","watched_at":"2025-11-10T20:00:00","profile":"Miguel"},
+                    ]
+                    result=legacy.import_external_history(source,entries)
+                    self.assertEqual(result["imported"],2)
+                    self.assertEqual(result["created"],1)
+                    rows=legacy.all_titles()
+                    row=next(x for x in rows if x["name"]=="Arcane")
+                    seasons=json.loads(row["seasons_json"])
+                    self.assertEqual([int(x["season"]) for x in seasons],[1,2])
+                    history=legacy.search_user_recognition_catalog("Arcane",8)
+                    self.assertTrue(history)
+                    self.assertIn("Histórico "+source.capitalize(),history[0]["source"])
+                    conn=legacy.db()
+                    count=conn.execute("SELECT COUNT(*) FROM imported_history WHERE source=?",(source,)).fetchone()[0]
+                    conn.close()
+                    self.assertEqual(count,2)
+                    # Isola cada origem para que a segunda rodada prove seu próprio vínculo.
+                    conn=legacy.db()
+                    conn.execute("DELETE FROM imported_history WHERE source=?",(source,))
+                    conn.execute("DELETE FROM titles")
+                    conn.execute("DELETE FROM watch_history")
+                    conn.commit()
+                    conn.close()
+                    legacy.init_db()
+            finally:
+                legacy.DB,legacy.MEDIA=old_db,old_media
 
 
 class PublicCoverProviderTests(unittest.TestCase):
