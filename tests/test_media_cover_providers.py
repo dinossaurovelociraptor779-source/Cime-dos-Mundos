@@ -187,6 +187,66 @@ class PublicCoverProviderTests(unittest.TestCase):
         self.assertTrue(best["cover"].endswith("87048l.jpg"))
 
 
+class CatalogMetadataPersistenceTests(unittest.TestCase):
+    def test_enrichment_fills_release_data_seasons_and_ids_but_preserves_user_fields(self):
+        old_db,old_media=legacy.DB,legacy.MEDIA
+        with tempfile.TemporaryDirectory() as temp:
+            try:
+                legacy.DB=Path(temp)/"metadata-test.db"
+                legacy.MEDIA=Path(temp)/"media"
+                legacy.MEDIA.mkdir(parents=True,exist_ok=True)
+                legacy.invalidate_library_cache()
+                legacy.init_db()
+                row=legacy.add_title({
+                    "name":"Arcane","category":"Série","status":"Assistindo",
+                    "rating":9.1,"notes":"Minha avaliação pessoal","favorite":1,
+                    "current_episode":3,"current_season":1,"total_seasons":1,
+                    "episodes":9,
+                    "seasons_json":[{"season":1,"name":"Arcane","episodes":9,"status":"Assistindo","current_episode":3}],
+                })
+                metadata={
+                    "id":"tmdb:42","title":"Arcane","title_english":"Arcane",
+                    "title_romaji":"Arcane","title_japanese":"",
+                    "source":"TMDB","category":"Série","_match_score":99,
+                    "cover":"https://image.tmdb.org/t/p/w780/arcane.jpg",
+                    "banner":"https://image.tmdb.org/t/p/w1280/arcane-banner.jpg",
+                    "year":2021,"duration":"40 min por episódio",
+                    "release_status":"Ended","release_date":"2021-11-06",
+                    "synopsis":"Official synopsis","synopsis_pt":"Sinopse oficial",
+                    "genres":["Drama","Animação"],"episodes":9,"total_seasons":2,
+                    "external_ids":{"tmdb":"42","imdb_id":"tt111"},
+                    "seasons":[
+                        {"season":1,"name":"Season 1","episodes":9,"cover":"https://image.tmdb.org/t/p/w780/arcane-s1.jpg"},
+                        {"season":2,"name":"Season 2","episodes":9,"cover":"https://image.tmdb.org/t/p/w780/arcane-s2.jpg"},
+                    ],
+                }
+                with patch.object(legacy,"smart_search_title",return_value=([metadata],metadata)), \
+                     patch.object(server_v5,"_deep_verify_candidate",side_effect=lambda item,diag:item), \
+                     patch.object(server_v5,"_refresh_season_covers",return_value=([],False)):
+                    result=server_v5._safe_enrich_title(row)
+
+                saved=legacy.get_title(row["id"])
+                self.assertTrue(result["changed"])
+                self.assertEqual(saved["title_english"],"Arcane")
+                self.assertEqual(saved["year"],2021)
+                self.assertEqual(saved["duration"],"40 min por episódio")
+                self.assertEqual(saved["release_status"],"Ended")
+                self.assertEqual(saved["release_date"],"2021-11-06")
+                self.assertTrue(saved["banner"].endswith("arcane-banner.jpg"))
+                self.assertEqual(json.loads(saved["external_ids"])["imdb_id"],"tt111")
+                seasons=json.loads(saved["seasons_json"])
+                self.assertEqual([int(x["season"]) for x in seasons],[1,2])
+                self.assertEqual(seasons[0]["current_episode"],3)
+                self.assertEqual(seasons[0]["status"],"Assistindo")
+                self.assertEqual(saved["rating"],9.1)
+                self.assertEqual(saved["notes"],"Minha avaliação pessoal")
+                self.assertEqual(saved["favorite"],1)
+                self.assertEqual(saved["current_episode"],3)
+            finally:
+                legacy.DB,legacy.MEDIA=old_db,old_media
+                legacy.invalidate_library_cache()
+
+
 class SeasonCoverRegressionTests(unittest.TestCase):
     @patch.object(legacy, "cache_put")
     @patch.object(legacy, "cache_get", return_value=None)
