@@ -121,10 +121,12 @@ class PublicCoverProviderTests(unittest.TestCase):
         self.assertEqual(result[0]["source"], "TMDB")
         self.assertEqual(result[0]["cover"], "https://image.tmdb.org/t/p/w780/your-name.jpg")
 
+    @patch.object(legacy, "anilist_search", return_value=[])
+    @patch.object(legacy, "kitsu_search", return_value=[])
     @patch.object(legacy, "cache_put")
     @patch.object(legacy, "cache_get", return_value=None)
     @patch.object(legacy, "jikan_request")
-    def test_jikan_search_returns_anime_poster(self, mocked_jikan, _cache_get, _cache_put):
+    def test_jikan_search_returns_anime_poster(self, mocked_jikan, _cache_get, _cache_put, _kitsu, _anilist):
         mocked_jikan.return_value = {"data": [{
             "mal_id": 32281,
             "title": "Kimi no Na wa.",
@@ -184,9 +186,9 @@ class SeasonCoverRegressionTests(unittest.TestCase):
         results, best = legacy.smart_search_title(
             "Cowboy Bebop", category_hint="Anime", fast_mode=True
         )
-        sources = {item.get("source") for item in results}
-        self.assertIn("AniList", sources)
-        self.assertIn("Kitsu", sources)
+        self.assertEqual(len(results), 1)
+        self.assertIn("AniList", best.get("sources", []))
+        self.assertIn("Kitsu", best.get("sources", []))
         self.assertTrue(best.get("cover"))
         mocked_anilist.assert_called_once()
         mocked_kitsu.assert_called_once()
