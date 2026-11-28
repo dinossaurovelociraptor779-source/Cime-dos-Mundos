@@ -75,6 +75,7 @@ class StreamingHistoryImportRegressionTests(unittest.TestCase):
                     conn.execute("DELETE FROM watch_history")
                     conn.commit()
                     conn.close()
+                    legacy.invalidate_library_cache()
                     legacy.init_db()
             finally:
                 legacy.DB,legacy.MEDIA=old_db,old_media
