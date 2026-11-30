@@ -3741,6 +3741,8 @@ def search_catalog_candidates(queries, platform=""):
             ranked=[]
             for item in rows or []:
                 candidate=dict(item)
+                if str(candidate.get("source") or "").strip().lower() in {"reconhecimento local","repertório local"}:
+                    continue
                 score=max(float(candidate.get("_match_score") or 0),float(_title_match_score(query,candidate) or 0))
                 if score<62:
                     continue
