@@ -247,6 +247,51 @@ class CatalogMetadataPersistenceTests(unittest.TestCase):
                 legacy.invalidate_library_cache()
 
 
+class StreamingCatalogBatchTests(unittest.TestCase):
+    def test_crunchyroll_catalog_queries_run_as_anime_and_keep_multiple_matches(self):
+        calls=[]
+        def fake_search(title, aliases=None, category_hint="", diagnostics=None, fast_mode=False):
+            calls.append((title,category_hint,fast_mode))
+            if title=="broken title":
+                raise RuntimeError("provider temporarily unavailable")
+            item={"id":title.lower().replace(" ","-"),"title":title,"title_english":title,
+                  "category":"Anime","source":"AniList","_match_score":91,"cover":"https://example.test/"+title.replace(" ","-")+".jpg"}
+            return [item],item
+        with patch.object(legacy,"smart_search_title",side_effect=fake_search):
+            result=legacy.search_catalog_candidates(
+                ["Demon Slayer","One Piece","broken title","Demon Slayer"],"crunchyroll"
+            )
+        self.assertEqual(result["processed"],3)
+        self.assertEqual(set(result["matched_queries"]),{"Demon Slayer","One Piece"})
+        self.assertEqual({x["title"] for x in result["results"]},{"Demon Slayer","One Piece"})
+        self.assertEqual(len(result["errors"]),1)
+        self.assertTrue(all(category=="Anime" and fast for _,category,fast in calls))
+
+    def test_netflix_catalog_uses_mixed_movie_and_series_hint(self):
+        calls=[]
+        def fake_search(title, aliases=None, category_hint="", diagnostics=None, fast_mode=False):
+            calls.append((category_hint,fast_mode))
+            item={"id":"tmdb:1","title":title,"category":"Série","source":"TVMaze","_match_score":90}
+            return [item],item
+        with patch.object(legacy,"smart_search_title",side_effect=fake_search):
+            result=legacy.search_catalog_candidates(["Arcane"],"netflix")
+        self.assertEqual(result["matched_queries"],["Arcane"])
+        self.assertEqual(calls,[("Filme/Série",True)])
+
+    def test_kitsu_fast_lookup_skips_synopsis_translation(self):
+        response=FakeResponse({"data":[{
+            "id":"fast-anime","attributes":{
+                "titles":{"canonical":"Fast Anime","en":"Fast Anime"},
+                "posterImage":{"large":"https://example.test/fast.jpg"},
+                "synopsis":"Original synopsis"
+            }
+        }]})
+        with patch.object(legacy.requests,"get",return_value=response), \
+             patch.object(legacy,"translate_synopsis",side_effect=AssertionError("must not translate in fast scan")):
+            result=legacy.kitsu_search("Fast Anime",translate=False)
+        self.assertEqual(result[0]["synopsis_pt"],"Original synopsis")
+
+
 class SeasonCoverRegressionTests(unittest.TestCase):
     @patch.object(legacy, "cache_put")
     @patch.object(legacy, "cache_get", return_value=None)
