@@ -3794,7 +3794,8 @@ def search_catalog_candidates(queries, platform=""):
         "matched_queries":matched,
         "unmatched_queries":[query for query in clean if query not in matched],
         "errors":errors[:8],
-        "processed":len(clean)
+        "processed":len(clean),
+        "tmdb_configured":bool(tmdb_configured())
     }
 
 
