@@ -229,6 +229,8 @@ class SmartVisionRegressionTests(unittest.TestCase):
         self.assertIn('category_hint="Anime" if source=="crunchyroll"', self.source)
         self.assertIn('("Filme/Série" if source=="netflix" else "")', self.source)
         self.assertIn('if path == "/api/anime/catalog-batch":', self.source)
+        self.assertIn('"tmdb_configured":bool(tmdb_configured())', self.source)
+        self.assertIn("credencial TMDB no servidor", self.app)
 
     def test_cross_provider_duplicates_merge_into_one_confirmed_work(self):
         nodes = [
