@@ -1805,7 +1805,9 @@ try{
     catalogScan=await cimeBrowserOcrSearch(f,message=>{
       $('ocrStatus').innerHTML='<div class="loading">🎌 '+esc(message)+'</div>';
     });
-    if((catalogScan.detectedTitles||[]).length>=2){
+    if((catalogScan.detectedTitles||[]).length>=1&&catalogScan.results?.length){
+      season=catalogScan.season??season;
+      if(season)lastUploadAsset.season=season;
       renderCatalogScan(catalogScan);
       return;
     }
@@ -1819,6 +1821,12 @@ if(!title){
     $('ocrStatus').innerHTML='<div class="loading">🧠 O servidor não confirmou o título. Iniciando OCR local como segunda etapa…</div>';
     if(!navigator.onLine){$('ocrStatus').innerHTML='<div class="note danger">⚠️ A identificação automática precisa de internet para consultar a IA e o catálogo. Sua biblioteca salva continua disponível offline.</div>';return;}
      const fallback=catalogScan||await cimeBrowserOcrSearch(f,message=>{$('ocrStatus').innerHTML='<div class="loading">🔎 '+esc(message)+'</div>';});
+    if(fallback.isCatalog&&fallback.results.length){
+      season=fallback.season??season;
+      if(season)lastUploadAsset.season=season;
+      renderCatalogScan(fallback);
+      return;
+    }
     if(fallback.results.length){
       up.results=fallback.results;
       up.canonical_title=fallback.results[0].title||'';
