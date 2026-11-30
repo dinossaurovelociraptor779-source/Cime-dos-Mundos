@@ -3749,7 +3749,7 @@ def search_catalog_candidates(queries, platform=""):
                 candidate["_match_score"]=round(score,2)
                 candidate["_ocr_query"]=query
                 ranked.append(candidate)
-            if best:
+            if best and str(best.get("source") or "").strip().lower() not in {"reconhecimento local","repertório local"}:
                 best_item=dict(best)
                 best_score=max(float(best_item.get("_match_score") or 0),float(_title_match_score(query,best_item) or 0))
                 if best_score>=62 and not any(
