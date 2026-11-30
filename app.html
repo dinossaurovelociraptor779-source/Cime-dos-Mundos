@@ -1584,7 +1584,8 @@ function renderCatalogScan(scan){
   const items=Array.isArray(scan?.multiResults)?scan.multiResults:[];
   const unmatched=Array.isArray(scan?.unmatchedTitles)?scan.unmatchedTitles:[];
   window.__cimeCrunchyrollResults=items;
-  $('ocrStatus').innerHTML='<div class="note ok">🎬 Captura da '+platform+' lida. O Cime encontrou <b>'+items.length+' obra(s)</b> no catálogo.</div><div class="note">Foram pesquisados individualmente animes, filmes, séries e animações legíveis na imagem. A leitura pode variar conforme a nitidez e o tamanho dos títulos.</div>';
+  const coverageNote=platform==='Netflix'&&scan?.tmdb_configured===false?'<div class="note">⚠️ A busca de animes e séries está ativa. Para ampliar a identificação de <b>filmes</b> e obter suas capas/metadados oficiais, falta configurar a credencial TMDB no servidor.</div>':'';
+  $('ocrStatus').innerHTML='<div class="note ok">🎬 Captura da '+platform+' lida. O Cime encontrou <b>'+items.length+' obra(s)</b> no catálogo.</div><div class="note">Foram pesquisados individualmente os títulos legíveis na imagem. A leitura pode variar conforme a nitidez e o tamanho dos cards.</div>'+coverageNote;
   const cards=items.map((item,index)=>
     '<div class="result '+(index===0?'primary-result':'')+'" data-cr-item="'+index+'">'+
       '<div class="result-title">'+(index===0?'🎯 ':'🎬 ')+esc(displayTitleOf(item))+'</div>'+
