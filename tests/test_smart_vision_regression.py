@@ -214,6 +214,22 @@ class SmartVisionRegressionTests(unittest.TestCase):
         self.assertIn("'finished':not has_more", self.server)
         self.assertIn("candidate_year", self.source) if "candidate_year" in self.source else None
 
+    def test_catalog_scan_uses_one_parallel_batch_and_longer_timeout(self):
+        self.assertIn("/api/anime/catalog-batch?", self.app)
+        self.assertIn("platform=isNetflix?'netflix':'crunchyroll'", self.app)
+        self.assertIn("isCatalogLookup?52000", self.app)
+        self.assertIn("maxQueries=isCatalog?10:9", self.app)
+        self.assertIn("crunchCueCount>=2", self.app)
+        self.assertIn("netflixCueCount>=2", self.app)
+        self.assertIn("season:seasonHint", self.app)
+
+    def test_catalog_backend_runs_candidates_in_parallel_and_keeps_platform_type(self):
+        self.assertIn("def search_catalog_candidates(queries, platform=\\"\\"):", self.source)
+        self.assertIn("ThreadPoolExecutor(max_workers=min(4,len(clean)))", self.source)
+        self.assertIn('category_hint="Anime" if source=="crunchyroll"', self.source)
+        self.assertIn('("Filme/Série" if source=="netflix" else "")', self.source)
+        self.assertIn('if path == "/api/anime/catalog-batch":', self.source)
+
     def test_cross_provider_duplicates_merge_into_one_confirmed_work(self):
         nodes = [
             node for node in self.tree.body
