@@ -3248,7 +3248,7 @@ def cache_put(q,data):
         c=db(); c.execute("CREATE TABLE IF NOT EXISTS anime_cache(query TEXT PRIMARY KEY,data TEXT NOT NULL,created_at REAL NOT NULL)"); c.execute("INSERT OR REPLACE INTO anime_cache VALUES(?,?,?)",(k,json.dumps(data,ensure_ascii=False),time.time())); c.commit(); c.close()
     except Exception as e: print("Cache erro:",e)
 
-def kitsu_search(query):
+def kitsu_search(query, translate=True):
     """Busca anime no Kitsu. Não exige chave e funciona como terceiro fallback."""
     query=str(query or "").strip()
     if not query: return []
@@ -3263,7 +3263,7 @@ def kitsu_search(query):
             cover=((a.get("posterImage") or {}).get("large") or (a.get("posterImage") or {}).get("original") or (a.get("posterImage") or {}).get("medium") or "")
             start=a.get("startDate") or ""
             year=int(start[:4]) if str(start)[:4].isdigit() else None
-            out.append({"id":row.get("id"),"title":title,"title_romaji":title,"title_english":titles.get("en") or titles.get("en_jp") or "","title_japanese":titles.get("ja_jp") or "","episodes":a.get("episodeCount"),"status":a.get("status") or "","score":(round(float(a.get("averageRating"))/10,1) if a.get("averageRating") not in (None,"") else None),"year":year,"type":a.get("showType") or "TV","url":"https://kitsu.io/anime/"+str(row.get("id")),"cover":cover,"images":{"kitsu":a.get("posterImage") or {}},"season":None,"aired":{"from":start},"duration":(str(a.get("episodeLength"))+" min") if a.get("episodeLength") else "","synopsis":a.get("synopsis") or "","synopsis_pt":translate_synopsis(a.get("synopsis") or ""),"genres":[],"category":"Anime","source":"Kitsu"})
+            out.append({"id":row.get("id"),"title":title,"title_romaji":title,"title_english":titles.get("en") or titles.get("en_jp") or "","title_japanese":titles.get("ja_jp") or "","episodes":a.get("episodeCount"),"status":a.get("status") or "","score":(round(float(a.get("averageRating"))/10,1) if a.get("averageRating") not in (None,"") else None),"year":year,"type":a.get("showType") or "TV","url":"https://kitsu.io/anime/"+str(row.get("id")),"cover":cover,"images":{"kitsu":a.get("posterImage") or {}},"season":None,"aired":{"from":start},"duration":(str(a.get("episodeLength"))+" min") if a.get("episodeLength") else "","synopsis":a.get("synopsis") or "","synopsis_pt":(translate_synopsis(a.get("synopsis") or "") if translate else (a.get("synopsis") or "")),"genres":[],"category":"Anime","source":"Kitsu"})
         return out
     except Exception as e:
         print("Kitsu indisponível:",e); return []
@@ -3611,7 +3611,10 @@ def smart_search_title(title, aliases=None, category_hint="", diagnostics=None, 
                     provider_items=None
                 if provider_items is None:
                     try:
-                        provider_items=lookup(poster_query)
+                        if lookup_name in ("anilist_search","kitsu_search"):
+                            provider_items=lookup(poster_query,translate=not fast_mode)
+                        else:
+                            provider_items=lookup(poster_query)
                         cache_put(cache_key,provider_items or [])
                     except Exception as error:
                         trace.append({"source":source_name,"query":poster_query,"status":"error","count":0,"detail":str(error)[:160]})
@@ -3644,7 +3647,7 @@ def smart_search_title(title, aliases=None, category_hint="", diagnostics=None, 
     if fast_mode and wants_series and not has_series_poster:
         for poster_query in queries[:1]:
             try:
-                series_items=tvmaze_search(poster_query)
+                series_items=tvmaze_search(poster_query,translate=not fast_mode)
                 for candidate in series_items or []:
                     score=_score_for_query(candidate)
                     if score>=80 and _item_cover_url(candidate):
@@ -3712,6 +3715,86 @@ def smart_search_title(title, aliases=None, category_hint="", diagnostics=None, 
         official_keys={key for item in official for key in _result_alias_keys(item)}
         ranked=[item for item in ranked if item in official or not any(key in official_keys for key in _result_alias_keys(item))]
     return ranked[:12], (ranked[0] if ranked else None)
+
+
+def search_catalog_candidates(queries, platform=""):
+    """Busca vários títulos OCR em paralelo para capturas Netflix/Crunchyroll."""
+    import concurrent.futures
+    clean=[]
+    seen=set()
+    for raw in list(queries or [])[:12]:
+        value=limpar_linha(str(raw or "")).strip()
+        key=normalizar_texto(value)
+        if len(key)<3 or key in seen:
+            continue
+        seen.add(key)
+        clean.append(value[:120])
+    if not clean:
+        return {"results":[],"matched_queries":[],"unmatched_queries":[],"errors":[],"processed":0}
+
+    source=str(platform or "").strip().lower()
+    category_hint="Anime" if source=="crunchyroll" else ("Filme/Série" if source=="netflix" else "")
+    def lookup(query):
+        trace=[]
+        try:
+            rows,best=smart_search_title(query, [], category_hint, trace, fast_mode=True)
+            ranked=[]
+            for item in rows or []:
+                candidate=dict(item)
+                score=max(float(candidate.get("_match_score") or 0),float(_title_match_score(query,candidate) or 0))
+                if score<62:
+                    continue
+                candidate["_match_score"]=round(score,2)
+                candidate["_ocr_query"]=query
+                ranked.append(candidate)
+            if best:
+                best_item=dict(best)
+                best_score=max(float(best_item.get("_match_score") or 0),float(_title_match_score(query,best_item) or 0))
+                if best_score>=62 and not any(
+                    normalizar_texto(x.get("title") or "")==normalizar_texto(best_item.get("title") or "")
+                    and str(x.get("source") or "")==str(best_item.get("source") or "")
+                    for x in ranked
+                ):
+                    best_item["_match_score"]=round(best_score,2)
+                    best_item["_ocr_query"]=query
+                    ranked.append(best_item)
+            ranked.sort(key=lambda x:float(x.get("_match_score") or 0),reverse=True)
+            return query,ranked[:4],trace,""
+        except Exception as error:
+            return query,[],trace,str(error)[:180]
+
+    indexed={}
+    errors=[]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(4,len(clean))) as pool:
+        futures={pool.submit(lookup,query):query for query in clean}
+        for future in concurrent.futures.as_completed(futures):
+            query=futures[future]
+            try:
+                result_query,rows,trace,error=future.result()
+                indexed[result_query]=rows
+                if error:
+                    errors.append({"query":query,"error":error})
+            except Exception as error:
+                indexed[query]=[]
+                errors.append({"query":query,"error":str(error)[:180]})
+
+    groups=[]
+    matched=[]
+    for query in clean:
+        rows=indexed.get(query,[])
+        if rows and max(float(row.get("_match_score") or 0) for row in rows)>=66:
+            matched.append(query)
+            groups.append(rows)
+    merged=_merge_search_results(*groups)
+    merged.sort(key=lambda x:float(x.get("_match_score") or 0),reverse=True)
+    return {
+        "results":merged[:24],
+        "matched_queries":matched,
+        "unmatched_queries":[query for query in clean if query not in matched],
+        "errors":errors[:8],
+        "processed":len(clean)
+    }
+
 
 def jikan_request(endpoint,params=None,tentativas=1):
     try:
@@ -3929,7 +4012,7 @@ def _decorate_and_filter(results, query, category=None):
     return clean
 
 
-def tvmaze_search(query):
+def tvmaze_search(query, translate=True):
     try:
         r = requests.get("https://api.tvmaze.com/search/shows", params={"q":query}, timeout=7, headers={"User-Agent":USER_AGENT})
         if not r.ok:
@@ -3955,7 +4038,7 @@ def tvmaze_search(query):
                 "aired": {},
                 "duration": f"{show.get('runtime')} min" if show.get('runtime') else "",
                 "synopsis": re.sub(r"<[^>]+>","",show.get("summary") or ""),
-                "synopsis_pt": translate_synopsis(re.sub(r"<[^>]+>","",show.get("summary") or "")),
+                "synopsis_pt": (translate_synopsis(re.sub(r"<[^>]+>","",show.get("summary") or "")) if translate else re.sub(r"<[^>]+>","",show.get("summary") or "")),
                 "genres": show.get("genres") or [],
                 "category": "Série",
                 "source": "TVMaze"
@@ -4626,6 +4709,22 @@ class Handler(
         # ----------------------------------------------------
         # BUSCA DE ANIME
         # ----------------------------------------------------
+
+        if path == "/api/anime/catalog-batch":
+            try:
+                qs=parse_qs(parsed.query)
+                platform=str((qs.get("platform") or [""])[0] or "").strip().lower()
+                if platform not in ("netflix","crunchyroll"):
+                    return self.send_json({"error":"Plataforma de catálogo inválida."},400)
+                queries=qs.get("q") or []
+                if not queries:
+                    return self.send_json({"error":"Nenhum título foi enviado para consulta."},400)
+                result=search_catalog_candidates(queries,platform)
+                result["platform"]=platform
+                result["success"]=True
+                return self.send_json(result)
+            except Exception as error:
+                return self.send_json({"success":False,"error":"A busca agrupada no catálogo falhou.","detail":str(error)[:180]},500)
 
         if path == "/api/anime/search":
             query=parse_qs(parsed.query).get("q",[""])[0].strip()
