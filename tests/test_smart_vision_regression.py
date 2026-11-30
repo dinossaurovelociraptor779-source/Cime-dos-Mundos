@@ -224,7 +224,7 @@ class SmartVisionRegressionTests(unittest.TestCase):
         self.assertIn("season:seasonHint", self.app)
 
     def test_catalog_backend_runs_candidates_in_parallel_and_keeps_platform_type(self):
-        self.assertIn("def search_catalog_candidates(queries, platform=\\"\\"):", self.source)
+        self.assertIn('def search_catalog_candidates(queries, platform=""):', self.source)
         self.assertIn("ThreadPoolExecutor(max_workers=min(4,len(clean)))", self.source)
         self.assertIn('category_hint="Anime" if source=="crunchyroll"', self.source)
         self.assertIn('("Filme/Série" if source=="netflix" else "")', self.source)
