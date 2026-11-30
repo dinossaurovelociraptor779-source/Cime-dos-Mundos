@@ -975,8 +975,10 @@ async function api(url,opt={}){
     if(cimeGetInflight.has(key)) return cimeGetInflight.get(key);
   }
   const controller=opt.signal?null:new AbortController();
-  const timeoutMs=(method==='POST'&&/\/api\/(?:upload|vision\/analyze|import\/history)(?:\?|$)/.test(url))||(method==='GET'&&/\/api\/library\/(?:covers|enrich)(?:\?|$)/.test(url))?55000:20000;
-  const timer=controller?setTimeout(()=>controller.abort(),timeoutMs):null;
+  const isCatalogLookup=/\/api\/anime\/catalog-batch(?:\?|$)/.test(url);
+  const isSingleTitleLookup=/\/api\/anime\/search(?:\?|$)/.test(url);
+  const timeoutMs=isCatalogLookup?52000:isSingleTitleLookup?42000:((method==='POST'&&/\/api\/(?:upload|vision\/analyze|import\/history)(?:\?|$)/.test(url))||(method==='GET'&&/\/api\/library\/(?:covers|enrich)(?:\?|$)/.test(url))?55000:20000);
+  const timer=controller?setTimeout(()=>controller.abort(new DOMException('A consulta ao catálogo excedeu o limite de tempo. Tente novamente com uma imagem mais nítida.','TimeoutError')),timeoutMs):null;
   const request={...opt}; if(controller) request.signal=controller.signal;
   const p=fetch(cimeApiUrl(url),request).then(async r=>{
     let d={}; try{d=await r.json();}catch{}
@@ -1610,24 +1612,35 @@ function renderCatalogScan(scan){
 async function cimeBrowserOcrSearch(file,onProgress,options={}){
   const text=typeof options.text==='string'?options.text:await cimeBrowserImageOcr(file,onProgress,options.quickOnly?{maxViews:1}:{});
   if(!text)return {text:'',results:[],multiResults:[],detectedTitles:[],unmatchedTitles:[],query:'',isCrunchyroll:false,isNetflix:false,isCatalog:false};
-  const isCrunchyroll=/crunchyroll/i.test(text);
-  const isNetflix=/netflix/i.test(text);
+  const crunchyrollCues=[/\bnovidades\b/i,/\bpopulares\b/i,/transmiss[aã]o\s+simult[aâ]nea/i,/\bsimulcasts?\b/i,/\bcategorias\b/i,/experimenta\s+gr[aá]tis\s+premium/i,/\ball\s+anime\b/i];
+  const netflixCues=[/\btop\s*10\b/i,/\bminha\s+lista\b/i,/\bmy\s+list\b/i,/continuar\s+assistindo/i,/continue\s+watching/i,/netflix\s+originals/i,/new\s+and\s+popular/i,/recently\s+watched/i,/assistidos?\s+recentemente/i,/watch\s+again/i];
+  const crunchCueCount=crunchyrollCues.filter(pattern=>pattern.test(text)).length;
+  const netflixCueCount=netflixCues.filter(pattern=>pattern.test(text)).length;
+  const isCrunchyroll=/crunchyroll/i.test(text)||crunchCueCount>=2;
+  const isNetflix=/netflix/i.test(text)||(!isCrunchyroll&&netflixCueCount>=2);
   const isCatalog=isCrunchyroll||isNetflix;
+  const seasonHintMatch=text.match(/\b(?:season|temporada|s)\s*0*(\d{1,2}|[ivxl]{1,5})\b/i);
+  let seasonHint=null;
+  if(seasonHintMatch){const raw=seasonHintMatch[1].toLowerCase().replace(/[l]/g,'i');const roman={i:1,ii:2,iii:3,iv:4,v:5,vi:6,vii:7,viii:8,ix:9,x:10};const parsed=/^\d+$/.test(raw)?Number(raw):(roman[raw]||0);if(parsed>0)seasonHint=parsed;}
   if(options.detectOnly)return {text,isCrunchyroll,isNetflix,isCatalog,results:[],multiResults:[],detectedTitles:[],unmatchedTitles:[],query:''};
   const rawLines=text.split(/\r?\n/).map(line=>line
     .replace(/[|_]+/g,' ')
     .replace(/\b(netflix|crunchyroll)\b/gi,' ')
     .replace(/\b(watch now|assistir agora|play now|continue watching)\b/gi,' ')
     .replace(/\s+/g,' ').trim())
-    .filter(line=>line.length>=3&&line.length<=96&&line.split(/\s+/).length<=10&&/[a-záàâãéêíóôõúç]/i.test(line));
+    .filter(line=>line.length>=3&&line.length<=120&&line.split(/\s+/).length<=14&&/[a-záàâãéêíóôõúç]/i.test(line));
   const ignored=/^(?:episode|epis[oó]dio|temporada|season|sign in|log in|coment[aá]rios|curtir|biblioteca|subscribe|copyright|all rights reserved|official trailer|trailer oficial|production|estudio|studio|home|browse|premium|new episodes|my list|search|perfil|in[ií]cio|continuar assistindo|popular|most popular|trending|top picks|recommended|simulcast|all anime|anime|recently added|watchlist|originals|popular now|trending now|new and popular|latest simulcasts|recently updated|watch later|categories|genres|sort by|filters|see all|view all|free to watch|because you watched|more like this|maturity rating|top 10 in brazil|new releases|netflix originals|trailers? and more|coming soon|remind me|my netflix|continue watching|recently watched|watch again|browse by languages|browse by genre|animes populares|animes em alta|séries populares|series populares|continuar assistindo|mais populares|em alta|recomendados)(?:\s+\d+)?$/i;
   const scoreLine=value=>{
     const words=value.split(/\s+/),letters=(value.match(/[a-záàâãéêíóôõúç]/gi)||[]).length;
     let score=0;
     if(words.length>=2&&words.length<=5)score+=26;
+    else if(words.length>=6&&words.length<=9)score+=12;
     else if(words.length===1&&letters>=4&&letters<=24)score+=18;
-    else if(words.length<=8)score+=8;
-    if(value.length>=5&&value.length<=38)score+=12;
+    else if(words.length<=14)score+=4;
+    if(value.length>=5&&value.length<=42)score+=12;
+    else if(value.length>42&&value.length<=100)score+=3;
+    if(/\b(?:is a|this is|watch the|official trailer|episode guide|click here|see more|learn more|sign up|subscribe now|planos? de assinatura|assista agora)\b/i.test(value))score-=45;
+    if(/[.!?]{1,}/.test(value)&&words.length>=7)score-=20;
     if(value===value.toUpperCase())score+=7;
     if(/^[A-Z][a-z]/.test(value))score+=4;
     if(/\d{2,}/.test(value))score-=7;
@@ -1691,7 +1704,7 @@ async function cimeBrowserOcrSearch(file,onProgress,options={}){
   }
   const seen=new Set(),queries=[];
   candidates.sort((a,b)=>scoreLine(b)-scoreLine(a));
-  const maxQueries=isCatalog?18:9;
+  const maxQueries=isCatalog?10:9;
   for(const candidate of candidates){
     const key=candidate.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
     if(!key||seen.has(key)||ignored.test(candidate)||scoreLine(candidate)<8)continue;
@@ -1705,32 +1718,53 @@ async function cimeBrowserOcrSearch(file,onProgress,options={}){
   }
   if(!queries.length)return {text,results:[],multiResults:[],detectedTitles:[],unmatchedTitles:[],query:'',isCrunchyroll,isNetflix,isCatalog};
   const collected=new Map(),lookupErrors=[],matchedQueries=new Set();
-  let selectedQuery='',selectedIndex=Infinity,nextIndex=0;
-  const hasStrongMatch=()=>!isCatalog&&(collected.size>=8||[...collected.values()].some(item=>Number(item._match_score||0)>=98));
-  const lookupWorker=async()=>{
-    while(true){
-      if(hasStrongMatch())return;
-      const index=nextIndex++;if(index>=queries.length)return;
-      const query=queries[index];
-      if(typeof onProgress==='function')onProgress((isNetflix?'Lendo os animes visíveis da Netflix':isCrunchyroll?'Lendo os animes visíveis da Crunchyroll':'Comparando o texto com o catálogo')+' ('+(index+1)+'/'+queries.length+')…');
-      try{
-        const data=await api('/api/anime/search?q='+encodeURIComponent(query)+'&deep=0');
-        const list=Array.isArray(data.results)?data.results:[];
-        if(isCatalog){
-          const ranked=list.map(item=>({
-            item,
-            score:Math.max(Number(item._match_score||0),Number(data.diagnostics?.matched_score||0))
-          })).sort((a,b)=>b.score-a.score);
-          const best=ranked[0];
-          if(best&&best.score>=66){
-            const title=String(best.item.title||best.item.title_english||query).trim();
-            const key=title.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
-            const old=collected.get(key);
-            if(!old||best.score>Number(old._match_score||0))
-              collected.set(key,{...best.item,_match_score:best.score,_ocr_query:query});
-            matchedQueries.add(query);
-          }
-        }else{
+  let selectedQuery='',selectedIndex=Infinity;
+  if(isCatalog){
+    try{
+      if(typeof onProgress==='function')onProgress((isNetflix?'Reconhecendo os títulos visíveis na Netflix':'Reconhecendo os títulos visíveis na Crunchyroll')+' · consultando fontes em paralelo…');
+      const platform=isNetflix?'netflix':'crunchyroll';
+      const params=['platform='+encodeURIComponent(platform),...queries.map(query=>'q='+encodeURIComponent(query))].join('&');
+      const data=await api('/api/anime/catalog-batch?'+params);
+      for(const item of (Array.isArray(data.results)?data.results:[])){
+        const title=String(item.title||item.title_english||'').trim();
+        const key=title.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+        if(!key)continue;
+        const old=collected.get(key);
+        const score=Number(item._match_score||0);
+        if(!old||score>Number(old._match_score||0))collected.set(key,{...item,_match_score:score});
+      }
+      for(const query of (data.matched_queries||[]))matchedQueries.add(query);
+      for(const item of (data.errors||[]))lookupErrors.push(String(item.error||'Falha na busca de '+item.query));
+      if(!data.success)throw new Error(data.error||'A busca agrupada não foi concluída.');
+    }catch(error){
+      lookupErrors.push(String(error?.message||error));
+      if(error?.name!=='TimeoutError'&&!String(error?.message||'').toLowerCase().includes('excedeu')){
+        for(let index=0;index<Math.min(3,queries.length);index++){
+          const query=queries[index];
+          try{
+            const data=await api('/api/anime/search?q='+encodeURIComponent(query)+'&deep=0');
+            const list=Array.isArray(data.results)?data.results:[];
+            const best=list.map(item=>({...item,_match_score:Number(item._match_score||data.diagnostics?.matched_score||0),_ocr_query:query})).sort((a,b)=>b._match_score-a._match_score)[0];
+            if(best&&best._match_score>=66){
+              const key=String(best.title||best.title_english||query).toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+              const old=collected.get(key);
+              if(!old||best._match_score>Number(old._match_score||0))collected.set(key,best);
+              matchedQueries.add(query);
+            }
+          }catch(fallbackError){lookupErrors.push(String(fallbackError?.message||fallbackError));}
+        }
+      }
+    }
+  }else{
+    let nextIndex=0;
+    const lookupWorker=async()=>{
+      while(true){
+        const index=nextIndex++;if(index>=queries.length)return;
+        const query=queries[index];
+        if(typeof onProgress==='function')onProgress('Comparando o texto com o catálogo ('+(index+1)+'/'+queries.length+')…');
+        try{
+          const data=await api('/api/anime/search?q='+encodeURIComponent(query)+'&deep=0');
+          const list=Array.isArray(data.results)?data.results:[];
           for(const item of list){
             const key=String(item.id||item.title||'').toLowerCase();if(!key)continue;
             const old=collected.get(key);
@@ -1738,13 +1772,13 @@ async function cimeBrowserOcrSearch(file,onProgress,options={}){
             if(!old||score>old._match_score)collected.set(key,{...item,_match_score:score});
           }
           if(list.length&&index<selectedIndex){selectedQuery=query;selectedIndex=index;}
-        }
-      }catch(error){lookupErrors.push(String(error?.message||error));}
-    }
-  };
-  await Promise.all(Array.from({length:Math.min(isCrunchyroll?2:2,queries.length)},()=>lookupWorker()));
-  const results=[...collected.values()].sort((a,b)=>Number(b._match_score||0)-Number(a._match_score||0)).slice(0,isCatalog?18:10);
-  const unmatchedTitles=isCatalog?queries.filter(query=>!matchedQueries.has(query)).slice(0,10):[];
+        }catch(error){lookupErrors.push(String(error?.message||error));}
+      }
+    };
+    await Promise.all(Array.from({length:Math.min(2,queries.length)},()=>lookupWorker()));
+  }
+  const results=[...collected.values()].sort((a,b)=>Number(b._match_score||0)-Number(a._match_score||0)).slice(0,isCatalog?24:10);
+  const unmatchedTitles=isCatalog?queries.filter(query=>!matchedQueries.has(query)).slice(0,12):[];
   return {
     text,
     results,
@@ -1752,10 +1786,11 @@ async function cimeBrowserOcrSearch(file,onProgress,options={}){
     detectedTitles:isCatalog?queries:[],
     unmatchedTitles,
     query:selectedQuery||queries[0]||'',
+    season:seasonHint,
     isCrunchyroll,
     isNetflix,
     isCatalog,
-    lookupErrors:[...new Set(lookupErrors)].slice(0,4)
+    lookupErrors:[...new Set(lookupErrors)].slice(0,6)
   };
 }
 
