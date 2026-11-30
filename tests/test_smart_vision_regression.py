@@ -29,7 +29,7 @@ class SmartVisionRegressionTests(unittest.TestCase):
         self.assertIn("languages:['por','eng']", self.app)
         self.assertIn("languages:['eng']", self.app)
         self.assertIn("T.createWorker(attempt.languages,1", self.app)
-        self.assertIn("const maxQueries=isCatalog?18:9;", self.app)
+        self.assertIn("const maxQueries=isCatalog?10:9;", self.app)
         self.assertIn("if(queries.length>=maxQueries)break;", self.app)
 
     def test_ocr_retries_multiple_cdns_and_language_fallbacks(self):
