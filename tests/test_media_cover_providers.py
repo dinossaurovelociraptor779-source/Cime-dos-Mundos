@@ -267,6 +267,17 @@ class StreamingCatalogBatchTests(unittest.TestCase):
         self.assertEqual(len(result["errors"]),1)
         self.assertTrue(all(category=="Anime" and fast for _,category,fast in calls))
 
+    def test_catalog_batch_never_confirms_local_placeholder_only(self):
+        def fake_search(title, aliases=None, category_hint="", diagnostics=None, fast_mode=False):
+            item={"id":"local:unmatched","title":title,"category":"Anime",
+                  "source":"Reconhecimento local","_match_score":100}
+            return [item],item
+        with patch.object(legacy,"smart_search_title",side_effect=fake_search):
+            result=legacy.search_catalog_candidates(["Unmatched New Title"],"crunchyroll")
+        self.assertEqual(result["results"],[])
+        self.assertEqual(result["matched_queries"],[])
+        self.assertEqual(result["unmatched_queries"],["Unmatched New Title"])
+
     def test_netflix_catalog_uses_mixed_movie_and_series_hint(self):
         calls=[]
         def fake_search(title, aliases=None, category_hint="", diagnostics=None, fast_mode=False):
