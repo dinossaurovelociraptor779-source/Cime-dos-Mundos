@@ -1557,7 +1557,7 @@ def _safe_enrich_title(row, mode='full', force_cover=False):
         # Pesquisa complementar por todos os nomes já conhecidos da obra.
         # Isso evita falhar quando o título salvo está em português, mas o catálogo
         # indexa a capa pelo título internacional, romanizado ou japonês.
-        if cover_best is None:
+        if mode!='names_synopses' and cover_best is None:
             cover_queries=[]
             for value in (
                 canonical,
@@ -1609,10 +1609,10 @@ def _safe_enrich_title(row, mode='full', force_cover=False):
                 diagnostics.append({'source':best_alias_candidate.get('source') or 'catalogo','query':canonical,'status':'cover_alias_fallback','count':1})
         # Séries, desenhos e filmes recebem uma segunda consulta direta ao TMDB/TVMaze
         # com os aliases salvos; só aceita pôster com correspondência forte.
-        if cover_best is None and wanted not in ('anime',) and not anime_film:
+        if mode!='names_synopses' and cover_best is None and wanted not in ('anime',) and not anime_film:
             media_types=('movie','tv') if generic_media or wanted in ('desenho','animacao serie') else (('movie',) if wanted in ('filme','movie','filme de animacao') else ('tv',))
             best_media_cover=None
-            for query in cover_queries[:3] if 'cover_queries' in locals() else [canonical]:
+            for query in cover_queries[:3]:
                 for media_type in media_types:
                     try:
                         candidates=legacy.tmdb_search(query,media_type) if legacy.tmdb_configured() else []
@@ -1629,7 +1629,7 @@ def _safe_enrich_title(row, mode='full', force_cover=False):
                         if not _cover_candidates(candidate) or not cover_category_ok(candidate):
                             continue
                         try:
-                            score=max(float(legacy._title_match_score(q,candidate)) for q in (cover_queries if 'cover_queries' in locals() else [canonical]))
+                            score=max(float(legacy._title_match_score(q,candidate)) for q in cover_queries)
                         except Exception:
                             score=0
                         if score<82:
