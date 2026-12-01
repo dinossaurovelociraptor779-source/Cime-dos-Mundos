@@ -1554,34 +1554,96 @@ def _safe_enrich_title(row, mode='full', force_cover=False):
                     diagnostics.append({'source':verified.get('source') or 'multi','query':canonical,'status':'cover_fallback','count':1})
                     break
 
-        # Para anime, AniList e Kitsu são fontes adicionais quando Jikan não tem poster.
-        if cover_best is None and (wanted in ('anime','desenho') or anime_film or generic_media):
-            for source_name, lookup_name in (('AniList','anilist_search'),('Kitsu','kitsu_search')):
-                lookup=getattr(legacy,lookup_name,None)
-                if not callable(lookup):
-                    continue
-                try:
-                    extra=lookup(canonical)
-                except Exception as e:
-                    diagnostics.append({'source':source_name,'query':canonical,'status':'error','detail':str(e)[:160]})
-                    continue
-                ranked_extra=[]
-                for candidate in extra or []:
-                    candidate=dict(candidate)
-                    candidate.setdefault('source',source_name)
-                    candidate.setdefault('category','Anime')
-                    if not _cover_candidates(candidate):
+        # Pesquisa complementar por todos os nomes já conhecidos da obra.
+        # Isso evita falhar quando o título salvo está em português, mas o catálogo
+        # indexa a capa pelo título internacional, romanizado ou japonês.
+        if cover_best is None:
+            cover_queries=[]
+            for value in (
+                canonical,
+                row.get('title_english'),
+                row.get('title_romaji'),
+                row.get('title_japanese'),
+                row.get('original_title'),
+                row.get('original_name'),
+            ):
+                value=_clean_text(value)
+                key=legacy.normalizar_texto(value)
+                if value and key and all(key!=legacy.normalizar_texto(old) for old in cover_queries):
+                    cover_queries.append(value)
+            cover_queries=cover_queries[:4]
+            anime_lookup=(wanted in ('anime','desenho') or anime_film or generic_media)
+            source_lookups=(('AniList','anilist_search'),('Kitsu','kitsu_search')) if anime_lookup else ()
+            best_alias_candidate=None
+            for query in cover_queries:
+                for source_name,lookup_name in source_lookups:
+                    lookup=getattr(legacy,lookup_name,None)
+                    if not callable(lookup):
                         continue
-                    try: score=float(legacy._title_match_score(canonical,candidate))
-                    except Exception: score=0
-                    if score>=80:
+                    try:
+                        extra=lookup(query)
+                    except Exception as e:
+                        diagnostics.append({'source':source_name,'query':query,'status':'error','detail':str(e)[:160]})
+                        continue
+                    for candidate in extra or []:
+                        candidate=dict(candidate)
+                        candidate.setdefault('source',source_name)
+                        candidate.setdefault('category','Anime')
+                        if not _cover_candidates(candidate):
+                            continue
+                        try:
+                            score=max(float(legacy._title_match_score(q,candidate)) for q in cover_queries)
+                        except Exception:
+                            score=0
+                        if score<80:
+                            continue
                         candidate['_match_score']=score
-                        ranked_extra.append(candidate)
-                if ranked_extra:
-                    ranked_extra.sort(key=lambda x:float(x.get('_match_score') or 0),reverse=True)
-                    cover_best=ranked_extra[0]
-                    diagnostics.append({'source':source_name,'query':canonical,'status':'cover_fallback','count':1})
+                        if best_alias_candidate is None or score>float(best_alias_candidate.get('_match_score') or 0):
+                            best_alias_candidate=candidate
+                    if best_alias_candidate and float(best_alias_candidate.get('_match_score') or 0)>=94:
+                        break
+                if best_alias_candidate and float(best_alias_candidate.get('_match_score') or 0)>=94:
                     break
+            if best_alias_candidate:
+                cover_best=best_alias_candidate
+                diagnostics.append({'source':best_alias_candidate.get('source') or 'catalogo','query':canonical,'status':'cover_alias_fallback','count':1})
+        # Séries, desenhos e filmes recebem uma segunda consulta direta ao TMDB/TVMaze
+        # com os aliases salvos; só aceita pôster com correspondência forte.
+        if cover_best is None and wanted not in ('anime',) and not anime_film:
+            media_types=('movie','tv') if generic_media or wanted in ('desenho','animacao serie') else (('movie',) if wanted in ('filme','movie','filme de animacao') else ('tv',))
+            best_media_cover=None
+            for query in cover_queries[:3] if 'cover_queries' in locals() else [canonical]:
+                for media_type in media_types:
+                    try:
+                        candidates=legacy.tmdb_search(query,media_type) if legacy.tmdb_configured() else []
+                    except Exception as e:
+                        diagnostics.append({'source':'TMDB alias','query':query,'status':'error','detail':str(e)[:160]})
+                        candidates=[]
+                    if media_type=='tv':
+                        try:
+                            candidates=(candidates or [])+legacy.tvmaze_search(query)
+                        except Exception:
+                            pass
+                    for candidate in candidates or []:
+                        candidate=dict(candidate)
+                        if not _cover_candidates(candidate) or not cover_category_ok(candidate):
+                            continue
+                        try:
+                            score=max(float(legacy._title_match_score(q,candidate)) for q in (cover_queries if 'cover_queries' in locals() else [canonical]))
+                        except Exception:
+                            score=0
+                        if score<82:
+                            continue
+                        candidate['_match_score']=score
+                        if best_media_cover is None or score>float(best_media_cover.get('_match_score') or 0):
+                            best_media_cover=candidate
+                    if best_media_cover and float(best_media_cover.get('_match_score') or 0)>=94:
+                        break
+                if best_media_cover and float(best_media_cover.get('_match_score') or 0)>=94:
+                    break
+            if best_media_cover:
+                cover_best=best_media_cover
+                diagnostics.append({'source':best_media_cover.get('source') or 'TMDB/TVMaze','query':canonical,'status':'cover_alias_fallback','count':1})
 
     cover_source=cover_best or ({} if mode!='names_synopses' and generic_media else best)
     # Combina gêneros confirmados por fontes equivalentes, sem apagar etiquetas
