@@ -3748,6 +3748,34 @@ def smart_search_title(title, aliases=None, category_hint="", diagnostics=None, 
     if official:
         official_keys={key for item in official for key in _result_alias_keys(item)}
         ranked=[item for item in ranked if item in official or not any(key in official_keys for key in _result_alias_keys(item))]
+    # Completa os dados da melhor correspondência TMDB usando o detalhe oficial
+    # da obra; evita fazer uma chamada extra para cada resultado alternativo.
+    if ranked and str(ranked[0].get("source") or "").lower()=="tmdb":
+        best_item=ranked[0]
+        raw_id=str(best_item.get("id") or "")
+        kind="tv" if str(best_item.get("type") or "").lower() in {"série","serie","tv"} else "movie"
+        if raw_id.startswith("tmdb:") and tmdb_configured():
+            detail=_tmdb_request(kind+"/"+raw_id.split(":",1)[1],{"language":"pt-BR"})
+            if isinstance(detail,dict):
+                best_item["title_english"]=best_item.get("title_english") or detail.get("original_name") or detail.get("original_title") or ""
+                best_item["release_date"]=detail.get("first_air_date") or detail.get("release_date") or best_item.get("release_date") or ""
+                best_item["status"]=detail.get("status") or best_item.get("status") or ""
+                best_item["year"]=int(best_item["release_date"][:4]) if str(best_item.get("release_date") or "")[:4].isdigit() else best_item.get("year")
+                best_item["synopsis"]=detail.get("overview") or best_item.get("synopsis") or ""
+                best_item["synopsis_pt"]=detail.get("overview") or best_item.get("synopsis_pt") or ""
+                best_item["genres"]=[g.get("name") for g in (detail.get("genres") or []) if g.get("name")] or best_item.get("genres") or []
+                if kind=="tv":
+                    best_item["episodes"]=detail.get("number_of_episodes") or best_item.get("episodes")
+                    best_item["total_seasons"]=detail.get("number_of_seasons") or best_item.get("total_seasons")
+                    runtimes=detail.get("episode_run_time") or []
+                    best_item["duration"]=(str(runtimes[0])+" min por episódio") if runtimes else best_item.get("duration") or ""
+                    if any(normalizar_texto(g)=="animation" for g in best_item["genres"]):
+                        best_item["category"]="Animação / Série"
+                else:
+                    runtime=detail.get("runtime")
+                    best_item["duration"]=(str(runtime)+" min") if runtime else best_item.get("duration") or ""
+                    if any(normalizar_texto(g)=="animation" for g in best_item["genres"]):
+                        best_item["category"]="Filme de animação"
     # Traduz apenas a sinopse do melhor resultado no caminho rápido para evitar
     # várias traduções sequenciais dos candidatos e preservar a velocidade.
     if fast_mode and ranked:
