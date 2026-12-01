@@ -3748,6 +3748,16 @@ def smart_search_title(title, aliases=None, category_hint="", diagnostics=None, 
     if official:
         official_keys={key for item in official for key in _result_alias_keys(item)}
         ranked=[item for item in ranked if item in official or not any(key in official_keys for key in _result_alias_keys(item))]
+    # Traduz apenas a sinopse do melhor resultado no caminho rápido para evitar
+    # várias traduções sequenciais dos candidatos e preservar a velocidade.
+    if fast_mode and ranked:
+        best_item=ranked[0]
+        source_text=str(best_item.get("synopsis") or "").strip()
+        current_pt=str(best_item.get("synopsis_pt") or "").strip()
+        if source_text and (not current_pt or current_pt==source_text):
+            translated=translate_synopsis(source_text)
+            if translated and translated!=source_text:
+                best_item["synopsis_pt"]=translated
     return ranked[:12], (ranked[0] if ranked else None)
 
 
@@ -3851,7 +3861,7 @@ def anilist_search(name, translate=True):
         out=[]
         for a in r.json().get("data",{}).get("Page",{}).get("media",[]):
             t=a.get("title") or {}; cover=(a.get("coverImage") or {}).get("large")
-            out.append({"id":a.get("id"),"title":t.get("romaji") or t.get("english") or t.get("native"),"title_romaji":t.get("romaji") or "","title_english":t.get("english"),"title_japanese":t.get("native"),"episodes":a.get("episodes"),"status":a.get("status"),"score":(a.get("averageScore")/10 if a.get("averageScore") else None),"year":a.get("seasonYear") or (a.get("startDate") or {}).get("year"),"type":a.get("format"),"season":a.get("season"),"duration":(str(a.get("duration"))+" min por episódio") if a.get("duration") else "","url":a.get("siteUrl"),"cover":cover,"images":{"jpg":{"large_image_url":cover,"image_url":cover}} if cover else {},"synopsis":re.sub(r"<[^>]+>","",a.get("description") or ""),"synopsis_pt":(translate_synopsis(re.sub(r"<[^>]+>","",a.get("description") or "")) if translate else re.sub(r"<[^>]+>","",a.get("description") or "")),"genres":a.get("genres") or [],"category":"Anime","source":"AniList"})
+            out.append({"id":a.get("id"),"title":t.get("romaji") or t.get("english") or t.get("native"),"title_romaji":t.get("romaji") or "","title_english":t.get("english"),"title_japanese":t.get("native"),"release_date":"-".join(str(v).zfill(2) for v in [(a.get("startDate") or {}).get("year"),(a.get("startDate") or {}).get("month"),(a.get("startDate") or {}).get("day")] if v),"episodes":a.get("episodes"),"status":a.get("status"),"score":(a.get("averageScore")/10 if a.get("averageScore") else None),"year":a.get("seasonYear") or (a.get("startDate") or {}).get("year"),"type":a.get("format"),"season":a.get("season"),"duration":(str(a.get("duration"))+" min por episódio") if a.get("duration") else "","url":a.get("siteUrl"),"cover":cover,"images":{"jpg":{"large_image_url":cover,"image_url":cover}} if cover else {},"synopsis":re.sub(r"<[^>]+>","",a.get("description") or ""),"synopsis_pt":(translate_synopsis(re.sub(r"<[^>]+>","",a.get("description") or "")) if translate else re.sub(r"<[^>]+>","",a.get("description") or "")),"genres":a.get("genres") or [],"category":"Anime","source":"AniList"})
         return out
     except Exception as e: print("AniList indisponível:",e); return []
 
