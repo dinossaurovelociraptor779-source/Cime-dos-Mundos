@@ -63,7 +63,7 @@ const cleanNotesFunction = app.slice(cleanNotesStart, cleanNotesEnd);
 const functions = [
   cleanNotesFunction,
   extractLine(app, "function seasonEntries(x){"),
-  extractBetween(app, "function coverListOf(a){", "\\nfunction coverMarkup("),
+  extractBetween(app, "function coverListOf(a){", "\nfunction coverMarkup("),
   extractBlock(app, "function seriesProgress(x){"),
   extractLine(app, "function pct(x){"),
   extractLine(app, "function isFilmTitle(x){"),
