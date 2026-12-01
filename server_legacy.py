@@ -293,6 +293,34 @@ def _prepare_vision_views(image_bytes, deep=False):
         views.append((name,out.getvalue()))
     return views
 
+def _assess_photo_quality(image):
+    """Sinaliza nova foto somente quando há evidência objetiva de baixa qualidade."""
+    try:
+        w,h=image.size
+        small=(w<640 or h<360)
+        gray=ImageOps.grayscale(image)
+        gray.thumbnail((512,512),Image.Resampling.LANCZOS)
+        edges=gray.filter(ImageFilter.FIND_EDGES)
+        hist=edges.histogram()
+        total=max(1,sum(hist))
+        mean=sum(i*n for i,n in enumerate(hist))/total
+        variance=sum(((i-mean)**2)*n for i,n in enumerate(hist))/total
+        luminance_hist=gray.histogram()
+        pixels=max(1,sum(luminance_hist))
+        brightness=sum(i*n for i,n in enumerate(luminance_hist))/pixels
+        low_contrast=(brightness<24 or brightness>248)
+        blurry=variance<14
+        issues=[]
+        if small: issues.append("resolução muito baixa")
+        if blurry: issues.append("imagem muito desfocada")
+        if low_contrast: issues.append("imagem muito escura ou clara")
+        return {"recommend_new_photo":bool(issues),"issues":issues,
+                "width":int(w),"height":int(h),"edge_variance":round(variance,1)}
+    except Exception:
+        # Falha na medição não significa que a foto esteja ruim.
+        return {"recommend_new_photo":False,"issues":[]}
+
+
 def inspect_uploaded_image(image_bytes):
     """Lê a imagem inteira e devolve metadados seguros para diagnóstico do upload."""
     if not isinstance(image_bytes, (bytes, bytearray)) or not image_bytes:
@@ -336,7 +364,8 @@ def inspect_uploaded_image(image_bytes):
                         "megapixels": round((width * height) / 1000000, 2),
                         "exif_orientation": orientation,
                         "orientation_corrected": orientation not in (0, 1),
-                        "decoder": "Pillow"
+                        "decoder": "Pillow",
+                        "photo_quality": _assess_photo_quality(normalized)
                     }
                 finally:
                     normalized.close()
@@ -5287,7 +5316,9 @@ class Handler(
                             search_aliases,
                             _cat_hint,
                             search_trace,
-                            fast_mode=False if hinted_season else bool(fast_visual and vision.get("confidence",0) >= 0.86)
+                            # Um título oficial reconhecido pelo OCR não precisa de
+                            # pesquisa profunda nem de múltiplas hipóteses.
+                            fast_mode=True if anchor_known_initial else (False if hinted_season else bool(fast_visual and vision.get("confidence",0) >= 0.86))
                         )
                         if hinted_season and results:
                             season_hits=[]
@@ -5313,7 +5344,8 @@ class Handler(
                     visual_title = str(vision.get("title_raw") or vision.get("title") or "").strip()
                     known_hit = known_from_ocr or ""
                     mismatch = bool(visual_title and best and _title_match_score(visual_title,best) < 82)
-                    need_secondary = (not anchor_known_initial) and (not best or best_score < 84 or mismatch) and len(clean_candidates) > 1
+                    ocr_anchor_verified=bool(anchor_known_initial or known_from_ocr)
+                    need_secondary = (not ocr_anchor_verified) and (not best or best_score < 84 or mismatch) and len(clean_candidates) > 1
                     if need_secondary:
                         import concurrent.futures
                         secondary = [x for x in clean_candidates[1:4] if normalizar_texto(x) != normalizar_texto(canonical)]
@@ -5353,7 +5385,7 @@ class Handler(
                     combined_verify = None
                     # Verificação multimodal só entra se ainda existir conflito.
                     # Preferimos confirmar do que adivinhar.
-                    if vision_configured() and (not best or best_score < 84 or mismatch or (vision.get("confidence",0) or 0) < 0.86):
+                    if (not ocr_anchor_verified) and vision_configured() and (not best or best_score < 84 or mismatch or (vision.get("confidence",0) or 0) < 0.86):
                         combined_verify = openai_vision_web_identify(body, texto[:1800])
                         if combined_verify.get("found"):
                             v_verified=combined_verify.get("canonical_title") or combined_verify.get("title") or canonical
@@ -5381,7 +5413,7 @@ class Handler(
                             results=sorted(results,key=lambda x:x.get("_match_score",0),reverse=True)[:12]
                     else:
                         combined_verify = None
-                    if (not results or best_score < 82) and vision_configured() and not offline_identity:
+                    if (not ocr_anchor_verified) and (not results or best_score < 82) and vision_configured() and not offline_identity:
                         research = openai_web_research(
                             canonical,
                             aliases_for_search[:5],
@@ -5474,18 +5506,24 @@ class Handler(
                 # Quando o OCR encontrou um alias inequívoco, só exibimos registros
                 # que correspondam ao título canônico exato. Isso impede que resultados
                 # de hipóteses secundárias contaminem a lista com obras sem relação.
-                if anchor_known_initial and results:
+                if (anchor_known_initial or known_from_ocr) and results:
+                    exact_anchor=anchor_known_initial or known_from_ocr
                     exact_results=[]
                     for item in results:
                         if max(
-                            _title_match_score(canonical,item),
-                            _title_match_score(anchor_known_initial,item)
+                            _title_match_score(exact_anchor,item)
                         ) >= 95:
                             exact_results.append(item)
                     results=exact_results[:5]
                     if results:
                         results.sort(key=lambda x:float(x.get("_match_score") or 0),reverse=True)
                         best=results[0]
+                    # A franquia identificada pelo OCR não herda temporadas de
+                    # registros de catálogo ou de outra obra da mesma franquia.
+                    for _item in results:
+                        _item.pop("season_number",None)
+                        _item.pop("season_title",None)
+                        _item.pop("season",None)
                 # Confiança operacional: combina fonte visual, OCR e correspondência externa.
                 # Prefer the matched external record as the official poster source.
                 # The uploaded recognition image is never returned as a cover candidate.
@@ -5522,9 +5560,9 @@ class Handler(
                     season_hint if isinstance(season_hint,dict) and season_hint.get("verified_hint")
                     else vision_season_hint
                 )
-                season_number=verified_season_hint.get("season") if verified_season_hint.get("verified_hint") else None
-                season_title=verified_season_hint.get("season_title","") if verified_season_hint.get("verified_hint") else ""
-                arc_title=verified_season_hint.get("arc","") if verified_season_hint.get("verified_hint") else ""
+                season_number=verified_season_hint.get("season") if verified_season_hint.get("verified_hint") and not (anchor_known_initial or known_from_ocr) else None
+                season_title=verified_season_hint.get("season_title","") if verified_season_hint.get("verified_hint") and not (anchor_known_initial or known_from_ocr) else ""
+                arc_title=verified_season_hint.get("arc","") if verified_season_hint.get("verified_hint") and not (anchor_known_initial or known_from_ocr) else ""
 
                 elapsed_ms=int((time.perf_counter()-t_pipeline)*1000)
                 captured_at = image_capture_datetime(body)
