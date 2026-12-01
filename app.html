@@ -1104,7 +1104,8 @@ function ratingStarMarkup(value,item){
   6:{theme:'comet',ornament:'✦',label:'Estrela cadente'},
   7:{theme:'mahoraga',ornament:'☸',label:'Roda de Mahoraga'},
   8:{theme:'royal',ornament:'♛',label:'Realeza'},
-  9:{theme:'christmas',ornament:'🎅',label:'Natal'}
+  9:{theme:'christmas',ornament:'🎅',label:'Natal'},
+  10:{theme:'premium10',ornament:'✦',label:'Nota máxima · tema especial'}
  };
  const franchise=[
   {re:/arcane/,theme:'arcane',ornament:'✧',label:'Arcane · Hextech'},
@@ -1141,13 +1142,13 @@ function ratingStarMarkup(value,item){
       : theme==='ice'
        ? '<span class="rating-ice-flakes" aria-hidden="true">❄</span>'
        : theme==='nature'
-        ? '<span class="rating-leaves" aria-hidden="true">❧</span>'
+        ? '<span class="rating-leaves" aria-hidden="true">❧</span><span class="rating-nature-flower" aria-hidden="true">✿</span>'
         : theme==='swords'
-         ? '<span class="rating-sword-pair" aria-hidden="true">⚔</span>'
+         ? ''
          : theme==='royal'
-          ? '<span class="rating-chain" aria-hidden="true">⛓</span>'
+          ? '<span class="rating-chain" aria-hidden="true">⛓</span><span class="rating-jewel" aria-hidden="true">◆</span>'
           : theme==='christmas'
-           ? '<span class="rating-snow" aria-hidden="true">✧</span>'
+           ? '<span class="rating-christmas-set" aria-hidden="true">🎄🎁</span><span class="rating-snow" aria-hidden="true">✧</span>'
            : theme==='naruto'
             ? '<span class="rating-chakra-ring" aria-hidden="true">◌</span>'
             : '';
@@ -4505,5 +4506,12 @@ document.getElementById('manualCoverRemove')?.addEventListener('click',()=>{
 .star-preview-feature .star-preview-mark .cover-rating{transform:scale(1.55)}
 .star-preview-footnote{margin:14px 0 0}
 @media(max-width:650px){.star-collection-modal{padding:15px}.star-preview-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}.star-preview-card{min-height:108px;padding:10px 5px}.star-preview-card>b{font-size:11px}.star-preview-card>small{font-size:9px}}
+
+
+.rating-nature-flower{position:absolute;right:-4px;top:-9px;color:#ffe8a4;font-size:9px;text-shadow:0 0 4px #f7b8e2}
+.rating-jewel{position:absolute;top:-8px;right:2px;color:#ffe6a2;font-size:9px;text-shadow:0 0 5px #e4a6ff}
+.rating-christmas-set{position:absolute;top:-9px;right:-5px;font-size:9px;letter-spacing:-3px;filter:drop-shadow(0 1px 2px #000)}
+.rating-theme-premium10{--star-fill:#f6d989;--star-edge:#b68b37;--star-glow:rgba(255,210,99,.65)}
+.rating-theme-premium10 .rating-star-svg path{fill:#f7d77d;stroke:#fff0bd;stroke-width:3}
 
 </style></body></html>
