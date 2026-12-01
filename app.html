@@ -729,7 +729,7 @@ function seriesProgress(x){
   const out={watched:watchedKnown?watched:null,total:totalKnown?total:null,totalKnown,watchedKnown,percent,remaining:percent==null?null:Math.max(0,total-watched)};
   __progressCache.set(x,out);return out;
 }
-function pct(x){return seriesProgress(x).percent;}
+function pct(x){return isAbandonedStatus(x?.status)?100:seriesProgress(x).percent;}
 function parseDelimitedHistory(text){
  text=String(text||'').replace(/^\uFEFF/,'');
  const first=(text.split(/\r?\n/,1)[0]||'');
