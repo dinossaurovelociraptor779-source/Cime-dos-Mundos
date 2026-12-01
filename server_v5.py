@@ -1462,6 +1462,11 @@ def _simple_synopsis(text, limit=320):
     return short
 
 
+def _is_provider_error_text(value):
+    text=str(value or '').strip().upper()
+    return 'QUERY LENGTH LIMIT EXCEEDED' in text or 'MAX ALLOWED QUERY' in text
+
+
 def _safe_enrich_title(row, mode='full', force_cover=False):
     """Research a title while leaving ratings and any user-written data untouched.
     force_cover refreshes external posters only; local/user-uploaded artwork is protected.
@@ -1701,20 +1706,30 @@ def _safe_enrich_title(row, mode='full', force_cover=False):
         # Só troca o nome quando a pesquisa confirma uma correspondência muito forte.
         if matched_title and match_score>=92 and matched_title.casefold()!=name.casefold():
             updates['name']=matched_title
-        if not row.get('synopsis_pt'):
-            source_synopsis=_first_nonempty(best.get('synopsis_pt'),best.get('synopsis'))
+        old_synopsis_pt=_clean_text(row.get('synopsis_pt'))
+        if not old_synopsis_pt or _is_provider_error_text(old_synopsis_pt):
+            source_synopsis=_first_nonempty(best.get('synopsis'),best.get('synopsis_pt'))
+            if _is_provider_error_text(source_synopsis):
+                source_synopsis=''
             if source_synopsis:
-                translated=best.get('synopsis_pt') or legacy.translate_synopsis(source_synopsis)
+                candidate_pt=_clean_text(best.get('synopsis_pt'))
+                translated=candidate_pt if candidate_pt and not _is_provider_error_text(candidate_pt) else legacy.translate_synopsis(source_synopsis)
+                if _is_provider_error_text(translated):
+                    translated=legacy.translate_synopsis(source_synopsis)
                 simple=_simple_synopsis(translated)
-                if simple:
+                if simple and not _is_provider_error_text(simple):
                     updates['synopsis_pt']=simple
-                    if not row.get('synopsis'):
-                        updates['synopsis']=simple
+                    if not row.get('synopsis') or _is_provider_error_text(row.get('synopsis')):
+                        updates['synopsis']=source_synopsis
     # Modo completo só preenche lacunas e nunca inclui avaliação pessoal.
     aired=best.get('aired') if isinstance(best.get('aired'),dict) else {}
     aired_from=aired.get('from') or aired.get('to') or ''
     if isinstance(aired_from,dict):
         aired_from=aired_from.get('date') or aired_from.get('string') or ''
+    synopsis_pt_value=_first_nonempty(best.get('synopsis_pt'),best.get('synopsis'))
+    if _is_provider_error_text(synopsis_pt_value):
+        source_synopsis=_clean_text(best.get('synopsis'))
+        synopsis_pt_value=legacy.translate_synopsis(source_synopsis) if source_synopsis else ''
     scalar_map={
         'cover':_first_nonempty(cover_source.get('cover'), ((cover_source.get('images') or {}).get('jpg') or {}).get('large_image_url') if isinstance(cover_source.get('images'),dict) else ''),
         'banner':_first_nonempty(cover_source.get('banner'),best.get('banner')),
@@ -1722,7 +1737,7 @@ def _safe_enrich_title(row, mode='full', force_cover=False):
         'title_japanese':best.get('title_japanese'),
         'title_romaji':best.get('title_romaji') or (best.get('title') if best.get('title')!=best.get('title_english') else ''),
         'synopsis':best.get('synopsis'),
-        'synopsis_pt':_first_nonempty(best.get('synopsis_pt'),best.get('synopsis')),
+        'synopsis_pt':synopsis_pt_value,
         'year':best.get('year'),
         'duration':best.get('duration'),
         'genres':_genre_string(best.get('genres')),
@@ -1734,6 +1749,8 @@ def _safe_enrich_title(row, mode='full', force_cover=False):
     if mode!='names_synopses':
         for field,val in scalar_map.items():
             should_fill=(not row.get(field)) or (
+                field in ('synopsis','synopsis_pt') and _is_provider_error_text(row.get(field))
+            ) or (
                 field=='cover' and force_cover and not str(row.get('cover') or '').lstrip('/').startswith('media/')
             )
             if field=='genres' and updates_genres:
