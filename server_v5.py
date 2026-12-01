@@ -570,6 +570,8 @@ class Gateway(BaseHTTPRequestHandler):
                     not x.get('title_japanese'),
                     not x.get('synopsis'),
                     not x.get('synopsis_pt'),
+                    _is_provider_error_text(x.get('synopsis')),
+                    _is_provider_error_text(x.get('synopsis_pt')),
                     not x.get('year'),
                     not x.get('duration'),
                     not x.get('genres'),
