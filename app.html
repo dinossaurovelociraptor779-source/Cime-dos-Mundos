@@ -1842,7 +1842,7 @@ if(!title){
       up.identity_confidence=conf/100;up.identity_verified=false;
       up.ocr_text=fallback.text;
       const seasonMatch=fallback.text.match(/(?:season|temporada)\s*0*(\d{1,2}|[ivxl]{1,5})\b|\bs0*(\d{1,2})\b|\b0*(\d{1,2})\s*[ªa]\s*temporada\b/i);
-      if(seasonMatch&&!season){const raw=seasonMatch[1].toLowerCase().replace(/[l]/g,'i');const roman={i:1,ii:2,iii:3,iv:4,v:5,vi:6,vii:7,viii:8,ix:9,x:10};const parsed=/^\d+$/.test(raw)?Number(raw):(roman[raw]||0);if(parsed){season=parsed;seasonTitle='Temporada '+season;up.season=season;up.season_title=seasonTitle;}}
+      if(seasonMatch&&!season){const raw=String(seasonMatch[1]||seasonMatch[2]||seasonMatch[3]||'').toLowerCase().replace(/[l]/g,'i');const roman={i:1,ii:2,iii:3,iv:4,v:5,vi:6,vii:7,viii:8,ix:9,x:10};const parsed=/^\d+$/.test(raw)?Number(raw):(roman[raw]||0);if(parsed){season=parsed;seasonTitle='Temporada '+season;up.season=season;up.season_title=seasonTitle;}}
     }else{
       const quality=up.image_info?.photo_quality||{};
       const photoAdvice=quality.recommend_new_photo
