@@ -3224,7 +3224,7 @@ def translate_synopsis(text):
     def split_chunks(value, limit=430):
         chunks=[]; current=''
         for paragraph in str(value or '').splitlines():
-            sentences=re.split(r'(?<=[.!?])\\s+',paragraph.strip())
+            sentences=re.split(r'(?<=[.!?])\s+',paragraph.strip())
             for sentence in sentences:
                 sentence=sentence.strip()
                 if not sentence: continue
