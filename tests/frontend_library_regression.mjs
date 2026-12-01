@@ -20,6 +20,14 @@ function extractBlock(source, signature) {
   return source.slice(start, end);
 }
 
+function extractBetween(source, signature, endSignature) {
+  const start = source.indexOf(signature);
+  assert.notEqual(start, -1, `missing function: ${signature}`);
+  const end = source.indexOf(endSignature, start);
+  assert.notEqual(end, -1, `unterminated function: ${signature}`);
+  return source.slice(start, end);
+}
+
 const context = vm.createContext({
   __seasonCache: new WeakMap(),
   __progressCache: new WeakMap(),
@@ -55,7 +63,7 @@ const cleanNotesFunction = app.slice(cleanNotesStart, cleanNotesEnd);
 const functions = [
   cleanNotesFunction,
   extractLine(app, "function seasonEntries(x){"),
-  extractLine(app, "function coverListOf(a){"),
+  extractBetween(app, "function coverListOf(a){", "\\nfunction coverMarkup("),
   extractBlock(app, "function seriesProgress(x){"),
   extractLine(app, "function pct(x){"),
   extractLine(app, "function isFilmTitle(x){"),
