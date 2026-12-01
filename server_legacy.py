@@ -5147,7 +5147,16 @@ class Handler(
                 # na própria tela (ex.: "Arte da Espada Online" = Sword Art Online).
                 anchor_text=read_image_anchor_text(body)
                 anchor_known_initial=canonical_title_from_text(anchor_text) or ""
-                if image_vision_configured():
+                if anchor_known_initial:
+                    # Texto inequívoco reconhecido por alias oficial: evita uma chamada
+                    # visual lenta que poderia substituir o título por uma obra aleatória.
+                    vision={"configured":image_vision_configured(),"recognized":True,
+                            "title":anchor_known_initial,"title_raw":anchor_known_initial,
+                            "aliases":[],"category":"Anime","season":None,"season_title":"",
+                            "arc":"","episode":None,"season_evidence":"",
+                            "confidence":0.98,"evidence":"Título oficial identificado pelo OCR-âncora e pelo dicionário de aliases.",
+                            "alternatives":[],"provider":"OCR anchor","vision_mode":"ocr_anchor"}
+                elif image_vision_configured():
                     vision=image_vision_analyze(body,"",False)
                 else:
                     vision={"configured":False,"recognized":False,"title_raw":"","aliases":[],"category":"","season":None,"season_title":"","arc":"","confidence":0,"reason":"Nenhum provedor de IA visual configurado; será usado OCR + catálogo."}
@@ -5212,10 +5221,9 @@ class Handler(
                 # tem prioridade sobre uma hipótese visual isolada. A IA não pode
                 # substituir texto inequívoco por uma obra sem relação.
                 if anchor_known_initial:
-                    candidatos=[anchor_known_initial]+[
-                        c for c in candidatos
-                        if normalizar_texto(c)!=normalizar_texto(anchor_known_initial)
-                    ]
+                    # Um título oficial encontrado no texto visível é a âncora.
+                    # Não misturar alternativas especulativas da IA ou ruído da tela.
+                    candidatos=[anchor_known_initial]
                 for c in candidatos:
                     c = limpar_linha(c)
                     if not c:
@@ -5237,6 +5245,8 @@ class Handler(
                         x for x in clean_candidates
                         if normalizar_texto(x) != normalizar_texto(vtitle)
                     ]
+                if anchor_known_initial:
+                    clean_candidates=[anchor_known_initial]
 
                 candidatos = clean_candidates
                 canonical = clean_candidates[0] if clean_candidates else ""
@@ -5249,7 +5259,7 @@ class Handler(
                 offline_identity = False
 
                 if canonical:
-                    aliases_for_search = [
+                    aliases_for_search = [] if anchor_known_initial else [
                         x for x in clean_candidates[1:8]
                         if normalizar_texto(x) != normalizar_texto(canonical)
                     ]
@@ -5303,7 +5313,7 @@ class Handler(
                     visual_title = str(vision.get("title_raw") or vision.get("title") or "").strip()
                     known_hit = known_from_ocr or ""
                     mismatch = bool(visual_title and best and _title_match_score(visual_title,best) < 82)
-                    need_secondary = (not best or best_score < 84 or mismatch) and len(clean_candidates) > 1
+                    need_secondary = (not anchor_known_initial) and (not best or best_score < 84 or mismatch) and len(clean_candidates) > 1
                     if need_secondary:
                         import concurrent.futures
                         secondary = [x for x in clean_candidates[1:4] if normalizar_texto(x) != normalizar_texto(canonical)]
@@ -5461,6 +5471,21 @@ class Handler(
                         "detail":research.get("error") or (research.get("sources") or [])[:5]
                     })
                 canonical = final_title or canonical
+                # Quando o OCR encontrou um alias inequívoco, só exibimos registros
+                # que correspondam ao título canônico exato. Isso impede que resultados
+                # de hipóteses secundárias contaminem a lista com obras sem relação.
+                if anchor_known_initial and results:
+                    exact_results=[]
+                    for item in results:
+                        if max(
+                            _title_match_score(canonical,item),
+                            _title_match_score(anchor_known_initial,item)
+                        ) >= 95:
+                            exact_results.append(item)
+                    results=exact_results[:5]
+                    if results:
+                        results.sort(key=lambda x:float(x.get("_match_score") or 0),reverse=True)
+                        best=results[0]
                 # Confiança operacional: combina fonte visual, OCR e correspondência externa.
                 # Prefer the matched external record as the official poster source.
                 # The uploaded recognition image is never returned as a cover candidate.
@@ -5486,20 +5511,20 @@ class Handler(
                 else:
                     identity_confidence = min(0.70, max(vconf, final_match/100))
                 identity_verified = bool(offline_identity or (vision.get("provider")=="trace.moe" and vconf>=0.88) or (identity_confidence >= 0.86 and (best or combined_verify and combined_verify.get("found"))))
-                season_number = vision.get("season") if isinstance(vision,dict) else None
-                season_title = vision.get("season_title","") if isinstance(vision,dict) else ""
-                arc_title = vision.get("arc","") if isinstance(vision,dict) else ""
-                # Pesquisa externa pode resolver a temporada quando a imagem não traz marcador explícito.
-                if season_number is None and isinstance(research,dict) and research.get("season_number"):
-                    season_number = research.get("season_number")
-                if not season_title and isinstance(research,dict) and research.get("season"):
-                    season_title = str(research.get("season") or "")
-                if season_number is None and season_hint.get("verified_hint"):
-                    season_number = season_hint.get("season")
-                if not season_title and season_hint.get("season_title"):
-                    season_title = season_hint.get("season_title")
-                if not arc_title and season_hint.get("arc"):
-                    arc_title = season_hint.get("arc")
+                # Temporada só é aceita quando existe marcador explícito no OCR
+                # ou uma evidência textual explícita devolvida pela visão.
+                # Metadados de catálogo/pesquisa descrevem a obra, não a temporada
+                # que está aberta na captura, portanto nunca podem preenchê-la.
+                vision_season_hint=infer_season_from_title_text(
+                    str(vision.get("season_evidence") or "")
+                ) if isinstance(vision,dict) else {"verified_hint":False}
+                verified_season_hint=(
+                    season_hint if isinstance(season_hint,dict) and season_hint.get("verified_hint")
+                    else vision_season_hint
+                )
+                season_number=verified_season_hint.get("season") if verified_season_hint.get("verified_hint") else None
+                season_title=verified_season_hint.get("season_title","") if verified_season_hint.get("verified_hint") else ""
+                arc_title=verified_season_hint.get("arc","") if verified_season_hint.get("verified_hint") else ""
 
                 elapsed_ms=int((time.perf_counter()-t_pipeline)*1000)
                 captured_at = image_capture_datetime(body)
