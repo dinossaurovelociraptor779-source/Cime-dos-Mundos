@@ -1571,8 +1571,8 @@ def _safe_enrich_title(row, mode='full', force_cover=False):
                 key=legacy.normalizar_texto(value)
                 if value and key and all(key!=legacy.normalizar_texto(old) for old in cover_queries):
                     cover_queries.append(value)
-            cover_queries=cover_queries[:4]
-            anime_lookup=(wanted in ('anime','desenho') or anime_film or generic_media)
+            cover_queries=cover_queries[:3]
+            anime_lookup=(wanted in ('anime','desenho','animacao serie') or anime_film or generic_media)
             source_lookups=(('AniList','anilist_search'),('Kitsu','kitsu_search')) if anime_lookup else ()
             best_alias_candidate=None
             for query in cover_queries:
@@ -1580,8 +1580,12 @@ def _safe_enrich_title(row, mode='full', force_cover=False):
                     lookup=getattr(legacy,lookup_name,None)
                     if not callable(lookup):
                         continue
+                    cache_key='cover-alias:'+source_name.lower()+':'+legacy.normalizar_texto(query)
                     try:
-                        extra=lookup(query)
+                        extra=legacy.cache_get(cache_key)
+                        if extra is None:
+                            extra=lookup(query)
+                            legacy.cache_put(cache_key,extra or [])
                     except Exception as e:
                         diagnostics.append({'source':source_name,'query':query,'status':'error','detail':str(e)[:160]})
                         continue
