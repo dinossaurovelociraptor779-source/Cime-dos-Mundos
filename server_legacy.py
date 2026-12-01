@@ -3217,7 +3217,10 @@ def translate_synopsis(text):
     if not text or len(text)<8: return text
     key='synopsis_pt:'+normalizar_texto(text)
     cached=cache_get(key)
-    if cached: return cached.get('text',text) if isinstance(cached,dict) else text
+    if cached:
+        cached_text=str(cached.get('text',text) if isinstance(cached,dict) else text)
+        if cached_text and 'QUERY LENGTH LIMIT EXCEEDED' not in cached_text.upper() and 'MAX ALLOWED QUERY' not in cached_text.upper():
+            return cached_text
 
     # MyMemory aceita no máximo 500 caracteres por consulta. Divida a sinopse
     # em blocos menores; nunca transforme a mensagem de limite em sinopse.
