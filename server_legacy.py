@@ -3218,12 +3218,74 @@ def translate_synopsis(text):
     key='synopsis_pt:'+normalizar_texto(text)
     cached=cache_get(key)
     if cached: return cached.get('text',text) if isinstance(cached,dict) else text
+
+    # MyMemory aceita no máximo 500 caracteres por consulta. Divida a sinopse
+    # em blocos menores; nunca transforme a mensagem de limite em sinopse.
+    def split_chunks(value, limit=430):
+        chunks=[]; current=''
+        for paragraph in str(value or '').splitlines():
+            sentences=re.split(r'(?<=[.!?])\\s+',paragraph.strip())
+            for sentence in sentences:
+                sentence=sentence.strip()
+                if not sentence: continue
+                if len(sentence)>limit:
+                    words=sentence.split()
+                    pieces=[]; piece=''
+                    for word in words:
+                        candidate=(piece+' '+word).strip()
+                        if len(candidate)>limit and piece:
+                            pieces.append(piece); piece=word
+                        else:
+                            piece=candidate
+                    if piece: pieces.append(piece)
+                else:
+                    pieces=[sentence]
+                for part in pieces:
+                    candidate=(current+' '+part).strip()
+                    if len(candidate)>limit and current:
+                        chunks.append(current); current=part
+                    else:
+                        current=candidate
+        if current: chunks.append(current)
+        return chunks or [str(value)[:limit]]
+
+    def translate_chunk(chunk):
+        try:
+            if len(chunk)>450: return ''
+            response=requests.get(
+                'https://api.mymemory.translated.net/get',
+                params={'q':chunk,'langpair':'en|pt-BR'},
+                timeout=5,
+                headers={'User-Agent':USER_AGENT}
+            )
+            if not response.ok: return ''
+            payload=response.json() or {}
+            if str(payload.get('responseStatus') or '200') not in ('200','OK'): return ''
+            translated=str((payload.get('responseData') or {}).get('translatedText') or '').strip()
+            if not translated or 'QUERY LENGTH LIMIT EXCEEDED' in translated.upper(): return ''
+            return translated
+        except Exception as error:
+            print('Tradução de trecho indisponível:',error)
+            return ''
+
+    chunks=split_chunks(text)
     try:
-        r=requests.get('https://api.mymemory.translated.net/get',params={'q':text[:4800],'langpair':'en|pt-BR'},timeout=5,headers={'User-Agent':USER_AGENT})
-        data=r.json() if r.ok else {}
-        translated=((data.get('responseData') or {}).get('translatedText') or '').strip()
-        if translated and translated.lower()!=text.lower(): cache_put(key,{'text':translated}); return translated
-    except Exception as e: print('Tradução da sinopse indisponível:',e)
+        if len(chunks)==1:
+            translated_parts=[translate_chunk(chunks[0])]
+        else:
+            import concurrent.futures
+            with concurrent.futures.ThreadPoolExecutor(max_workers=min(4,len(chunks))) as pool:
+                translated_parts=list(pool.map(translate_chunk,chunks))
+        # Se um trecho falhar, preserve a sinopse original inteira em vez de
+        # salvar uma tradução incompleta ou uma mensagem técnica do provedor.
+        if not all(translated_parts):
+            return text
+        translated=' '.join(part.strip() for part in translated_parts).strip()
+        if translated and translated.lower()!=text.lower():
+            cache_put(key,{'text':translated})
+            return translated
+    except Exception as error:
+        print('Tradução da sinopse indisponível:',error)
     return text
 
 def clean_anime_candidates(text):
@@ -5006,6 +5068,30 @@ class Handler(
             parsed.path
         )
 
+        # Busca de catálogo por POST: evita URLs enormes e o limite de 500
+        # caracteres de query string em capturas com muitos títulos.
+        if path == "/api/anime/catalog-batch":
+            try:
+                body = self.read_body()
+                payload = json.loads(body.decode("utf-8") or "{}")
+                platform = str(payload.get("platform") or "").strip().lower()
+                if platform not in ("netflix", "crunchyroll"):
+                    return self.send_json({"error":"Plataforma de catálogo inválida."},400)
+                queries = payload.get("queries") or payload.get("q") or []
+                if isinstance(queries,str):
+                    queries = [queries]
+                if not isinstance(queries,list):
+                    return self.send_json({"error":"Lista de títulos inválida."},400)
+                queries = [str(value or "").strip()[:120] for value in queries[:12] if str(value or "").strip()]
+                if not queries:
+                    return self.send_json({"error":"Nenhum título foi enviado para consulta."},400)
+                result = search_catalog_candidates(queries,platform)
+                result["platform"] = platform
+                result["success"] = True
+                return self.send_json(result)
+            except Exception as error:
+                return self.send_json({"success":False,"error":"A busca agrupada no catálogo falhou.","detail":str(error)[:180]},500)
+
         # ----------------------------------------------------
         # ADICIONAR
         # ----------------------------------------------------
@@ -5226,7 +5312,8 @@ class Handler(
                             "confidence":0.98,"evidence":"Título oficial identificado pelo OCR-âncora e pelo dicionário de aliases.",
                             "alternatives":[],"provider":"OCR anchor","vision_mode":"ocr_anchor"}
                 elif image_vision_configured():
-                    vision=image_vision_analyze(body,"",False)
+                    # O OCR é uma pista auxiliar importante em capturas de streaming.
+                    vision=image_vision_analyze(body,anchor_text[:1800],False)
                 else:
                     vision={"configured":False,"recognized":False,"title_raw":"","aliases":[],"category":"","season":None,"season_title":"","arc":"","confidence":0,"reason":"Nenhum provedor de IA visual configurado; será usado OCR + catálogo."}
 
