@@ -1065,7 +1065,7 @@ function showToast(msg){let t=document.getElementById('cimeToast');if(!t){t=docu
 async function loadStats(){try{const s=await api('/api/stats');$('stats').innerHTML=`<div class="stat"><b>${s.total}</b><span>TÍTULOS</span></div><div class="stat"><b>${s.watching}</b><span>ASSISTINDO</span></div><div class="stat"><b>${s.done}</b><span>CONCLUÍDOS</span></div><div class="stat"><b>${s.wanted}</b><span>QUERO ASSISTIR</span></div><div class="stat"><b>${s.episodes_watched}</b><span>EPISÓDIOS VISTOS</span></div><div class="stat"><b>${s.completion}%</b><span>PROGRESSO MÉDIO</span></div><div class="stat"><b>${s.average_rating??'—'}</b><span>⭐ NOTA MÉDIA</span></div><div class="stat"><b>${s.favorites}</b><span>❤️ FAVORITOS</span></div>`;$('statsExtra').innerHTML=`📺 ${s.episodes_total} episódios cadastrados · ⭐ Nota média ${s.average_rating??'não informada'} · ❤️ ${s.favorites} favoritos`;}catch(e){$('stats').innerHTML='';}}
 function sortList(list){const s=$('sort').value;if(s==='recent')return list;const out=list.slice();if(s==='name')out.sort((a,b)=>String(a.name).localeCompare(String(b.name),'pt-BR'));else if(s==='progress')out.sort((a,b)=>{const pa=pct(a),pb=pct(b);return (pb??-1)-(pa??-1)});else if(s==='rating')out.sort((a,b)=>{const ar=a.rating==null||a.rating===''?null:Number(a.rating),br=b.rating==null||b.rating===''?null:Number(b.rating);if(ar===null&&br===null)return 0;if(ar===null)return 1;if(br===null)return -1;return br-ar;});else if(s==='episodes')out.sort((a,b)=>(b.episodes||0)-(a.episodes||0));return out;}
 function seasonCovers(x){let c=[];try{c=JSON.parse(x.season_covers||"[]")}catch(e){};return Array.from(new Set(Array.isArray(c)?c.filter(Boolean):[])).slice(0,3)}
-function isFilmTitle(x){const category=String(x?.category||"").trim().toLocaleLowerCase("pt-BR").normalize("NFD").replace(/[\\u0300-\\u036f]/g,"");return ["filme","filme de animacao","movie","film"].includes(category)}
+function isFilmTitle(x){const category=String(x?.category||"").trim().toLocaleLowerCase("pt-BR").normalize("NFD").replace(/[\u0300-\u036f]/g,"");return ["filme","filme de animacao","movie","film"].includes(category)}
 function syncCategoryFields(){const film=isFilmTitle({category:$("category")?.value});["episodes","currentEpisode","currentSeason","totalSeasons"].forEach(id=>{const field=$(id)?.closest(".field");if(field)field.hidden=film;});const seasonField=$("seasonEditor")?.closest(".field");if(seasonField)seasonField.hidden=film;}
 function currentSeasonEpisodeTotal(x,season=x?.current_season){if(isFilmTitle(x))return 0;const ss=seasonEntries(x),n=Math.max(1,Number(season||1)),entry=ss.find(e=>Number(e.season||1)===n);if(entry){const total=Number(entry.episodes||0);return Number.isFinite(total)&&total>0?total:0}if(ss.length||Number(x?.total_seasons||0)>1||n>1)return 0;const total=Number(x?.episodes||0);return Number.isFinite(total)&&total>0?total:0}
 function franchiseLabel(x){if(isFilmTitle(x))return"";const ss=seasonEntries(x);return ss.length?ss.map(a=>a.season).filter(Boolean).join(" · "):""}
@@ -1283,7 +1283,7 @@ $('deleteAllTitles').onclick=deleteAllTitles;
 $('themeDark').onclick=()=>applyTheme('dark');$('themeLight').onclick=()=>applyTheme('light');
 $('usePhotoDate')?.addEventListener('click',()=>{const v=$('photoDate')?.value||'';if(v&&$('end')){$('end').value=v;showToast('📷 Data da foto usada como término.')}});
 
-$("category")?.addEventListener("change",syncCategoryFields);$("filter").onchange=()=>{libraryVisible=12;render()};$("genreFilter").onchange=()=>{libraryVisible=12;render()};$("add").onclick=()=>{selectedCover="";manualCoverFile=null;if($('manualCoverInput'))$('manualCoverInput').value='';updateManualCoverPreview('');selectedMeta={};$("save").dataset.id="";$("name").value="";$("rating").value="";$("reviewNotes").value="";$("episodes").value="";$("currentEpisode").value=0;$("currentSeason").value=1;$("totalSeasons").value="";$("start").value="";$("end").value="";$("favorite").value="0";$("genresInput").value="";$("status").value="Quero assistir";syncCategoryFields();openDialog("dlg")};$("cancel").onclick=()=>closeDialog("dlg");
+$("category")?.addEventListener("change",syncCategoryFields);$("filter").onchange=()=>{libraryVisible=12;render()};$("genreFilter").onchange=()=>{libraryVisible=12;render()};$("add").onclick=()=>{selectedCover="";manualCoverFile=null;if($('manualCoverInput'))$('manualCoverInput').value='';updateManualCoverPreview('');selectedMeta={};$("save").dataset.id="";$("name").value="";$("rating").value="";$("reviewNotes").value="";$("episodes").value="";$("currentEpisode").value=0;$("currentSeason").value=1;$("totalSeasons").value="";$("start").value="";$("end").value="";$("favorite").value="0";$("genresInput").value="";$("category").value="Anime";$("status").value="Quero assistir";$("titleEnglish").value="";$("titleRomaji").value="";$("titleJapanese").value="";$("yearInput").value="";$("durationInput").value="";$("releaseStatusInput").value="";$("releaseDateInput").value="";$("synopsisInput").value="";$("synopsisPtInput").value="";syncCategoryFields();openDialog("dlg")};$("cancel").onclick=()=>closeDialog("dlg");
 $("save").onclick=async()=>{const button=$("save");if(button.disabled)return;button.disabled=true;button.textContent='Salvando…';try{if(manualCoverFile){const uploadedCover=await api('/api/cover-upload',{method:'POST',headers:{'Content-Type':manualCoverFile.type||'image/jpeg','X-Filename':manualCoverFile.name||'cime-cover.jpg'},body:manualCoverFile});selectedCover=uploadedCover.path||selectedCover;manualCoverFile=null;updateManualCoverPreview(selectedCover);}const id=button.dataset.id;const data={name:$("name").value.trim(),category:$("category").value,status:$("status").value,rating:$("rating").value,notes:$("reviewNotes").value.trim(),episodes:isFilmTitle({category:$("category").value})?"":$("episodes").value,current_episode:isFilmTitle({category:$("category").value})?0:$("currentEpisode").value,current_season:isFilmTitle({category:$("category").value})?1:$("currentSeason").value,total_seasons:isFilmTitle({category:$("category").value})?0:$("totalSeasons").value,start_date:$("start").value,end_date:$("end").value,favorite:$("favorite").value,cover:selectedCover,banner:selectedMeta.banner||"",external_ids:selectedMeta.external_ids||{},title_english:$("titleEnglish").value.trim(),title_japanese:$("titleJapanese").value.trim(),title_romaji:$("titleRomaji").value.trim(),synopsis:$("synopsisInput").value.trim(),synopsis_pt:$("synopsisPtInput").value.trim(),release_status:$("releaseStatusInput").value.trim(),release_date:$("releaseDateInput").value.trim(),year:$("yearInput").value||"",season:selectedMeta.season||"",duration:$("durationInput").value.trim(),genres:($("genresInput").value||((selectedMeta.genres||[]).join(", "))),source_id:selectedMeta.id||"",local_cover_photos:Array.isArray(selectedMeta.local_cover_photos)?selectedMeta.local_cover_photos:[],seasons_json:JSON.stringify(isFilmTitle({category:$("category").value})?[]:readSeasonEditor()),captured_at:$('photoDate')?.value||''};if(!data.name)throw new Error('Informe o nome do título.');if(id){await patch(id,data);}else{await api('/api/titles',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});}closeDialog("dlg");await load();if(!id){const key=String(data.name||'').trim().toLocaleLowerCase('pt-BR');const saved=titles.find(x=>String(x.name||'').trim().toLocaleLowerCase('pt-BR')===key);if(saved)void enrichSavedTitle(saved.id);}showToast('✅ Título salvo na biblioteca.');}catch(e){showToast('❌ Não foi possível salvar: '+(e?.message||'erro desconhecido'));console.error('Cime: falha ao salvar título',e);}finally{button.disabled=false;button.textContent='Salvar';}};
 async function importReviewRecords(file){
   if(!file)return;
@@ -1660,13 +1660,13 @@ async function cimeBrowserOcrSearch(file,onProgress,options={}){
   const candidates=[];
   let crunchyrollHeroTitle='';
   if(isCrunchyroll){
-    const explicit=rawLines.find(line=>/^s\\s*\\d{1,2}\\s*[:：-]\\s*/i.test(line));
-    const cleanHero=value=>String(value||'').replace(/^s\\s*\\d{1,2}\\s*[:：-]\\s*/i,'').replace(/\\s+/g,' ').trim();
+    const explicit=rawLines.find(line=>/^s\s*\d{1,2}\s*[:：-]\s*/i.test(line));
+    const cleanHero=value=>String(value||'').replace(/^s\s*\d{1,2}\s*[:：-]\s*/i,'').replace(/\s+/g,' ').trim();
     const plausible=value=>{
-      const words=value.split(/\\s+/),letters=(value.match(/[a-záàâãéêíóôõúç]/gi)||[]).length;
+      const words=value.split(/\s+/),letters=(value.match(/[a-záàâãéêíóôõúç]/gi)||[]).length;
       return value.length>=6&&value.length<=90&&words.length>=2&&words.length<=10&&letters>=8&&
-        !ignored.test(value)&&!/^a16\\b/i.test(value)&&!/[.!?…]{1,}/.test(value)&&
-        !/\\b(?:epis[oó]dio|episode|espanhol|portugu[eê]s|ingl[eê]s|japon[eê]s|legendas?)\\b/i.test(value);
+        !ignored.test(value)&&!/^a16\b/i.test(value)&&!/[.!?…]{1,}/.test(value)&&
+        !/\b(?:epis[oó]dio|episode|espanhol|portugu[eê]s|ingl[eê]s|japon[eê]s|legendas?)\b/i.test(value);
     };
     if(explicit){
       const value=cleanHero(explicit);
@@ -1832,12 +1832,15 @@ $("imageInput").onchange=async()=>{const f=$("imageInput").files[0];if(!f)return
 
 let catalogScan=null;
 const serverIdentityIsStrong=Boolean(title&&verified&&conf>=86);
-if(!serverIdentityIsStrong){
- try{
+let isCatalogCapture=false;
+try{
+  // Mesmo quando a visão do servidor parece confiante, uma captura de streaming
+  // deve passar pelo detector rápido para evitar que um título aleatório vença.
   const brandProbe=await cimeBrowserOcrSearch(f,message=>{
     $('ocrStatus').innerHTML='<div class="loading">🔎 '+esc(message)+'</div>';
   },{quickOnly:true,detectOnly:true});
   if(brandProbe.isCatalog){
+    isCatalogCapture=true;
     catalogScan=await cimeBrowserOcrSearch(f,message=>{
       $('ocrStatus').innerHTML='<div class="loading">🎌 '+esc(message)+'</div>';
     });
@@ -1847,10 +1850,12 @@ if(!serverIdentityIsStrong){
       renderCatalogScan(catalogScan);
       return;
     }
+    // Sem correspondência segura: não mantenha uma hipótese isolada da IA.
+    title='';verified=false;conf=0;
+    up.identity_confidence=0;up.identity_verified=false;
   }
- }catch(scanError){
+}catch(scanError){
   console.warn('Leitura de catálogo Crunchyroll não concluída:',scanError);
- }
 }
 
 if(!title){
