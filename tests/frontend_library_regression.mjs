@@ -55,6 +55,7 @@ const cleanNotesFunction = app.slice(cleanNotesStart, cleanNotesEnd);
 const functions = [
   cleanNotesFunction,
   extractLine(app, "function seasonEntries(x){"),
+  extractLine(app, "function coverListOf(a){"),
   extractBlock(app, "function seriesProgress(x){"),
   extractLine(app, "function pct(x){"),
   extractLine(app, "function isFilmTitle(x){"),
@@ -72,6 +73,17 @@ const zero = { id: "zero", current_episode: 0, episodes: 12 };
 const inProgress = { id: "started", current_episode: 3, episodes: 12 };
 const complete = { id: "complete", current_episode: 12, episodes: 12 };
 
+const duplicateSeasonCovers = {
+  seasons_json: JSON.stringify([
+    { season: 1, cover: "https://covers.example/shared.jpg" },
+    { season: 2, cover: "https://covers.example/shared.jpg" },
+    { season: 3, cover: "https://covers.example/season-3.jpg" },
+  ]),
+};
+assert.deepEqual(
+  Array.from(context.coverListOf(duplicateSeasonCovers), (item) => item.src),
+  ["https://covers.example/shared.jpg", "https://covers.example/season-3.jpg"],
+);
 assert.equal(context.pct(unknown), null);
 assert.equal(context.pct(zero), 0);
 assert.equal(context.pct(inProgress), 25);
