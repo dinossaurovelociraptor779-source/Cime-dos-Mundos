@@ -3167,7 +3167,9 @@ def infer_season_from_title_text(title_text, category="Anime"):
     compact=_compact(n)
     # Explicit season markers.
     patterns=(
-        (r"\b(?:season|temporada|s)\s*0*(\d{1,2}|[ivxl]{1,5})\b", None),
+        (r"\b(?:season|temporada)\s*0*(\d{1,2}|[ivxl]{1,5})\b", None),
+        (r"\bs0*(\d{1,2})\b", None),
+        (r"\b0*(\d{1,2})\s*[ªa]\s*temporada\b", None),
         (r"\b0*(\d{1,2})(?:st|nd|rd|th)\s+season\b", None),
         (r"\b(?:season|temporada)\s+([a-z]+)\b", None),
     )
@@ -5231,6 +5233,9 @@ class Handler(
                 season_hint=infer_season_from_title_text(ocr_blob + ' ' + str(filename))
                 if known_from_ocr and known_from_ocr not in ocr_candidates:
                     ocr_candidates.insert(0,known_from_ocr)
+                # Confiança visual alta também deve usar o caminho curto: uma
+                # segunda rodada de IA/pesquisa não melhora uma identificação já
+                # consistente e costuma ser a principal fonte de latência.
 
                 candidatos = []
                 vtitle = str(vision.get("title_raw") or vision.get("title") or "").strip()
@@ -5279,6 +5284,10 @@ class Handler(
 
                 candidatos = clean_candidates
                 canonical = clean_candidates[0] if clean_candidates else ""
+                strong_identity=bool(
+                    anchor_known_initial or known_from_ocr or
+                    (fast_visual and float(vision.get("confidence",0) or 0)>=0.94)
+                )
 
                 search_trace = []
                 results = []
@@ -5288,7 +5297,7 @@ class Handler(
                 offline_identity = False
 
                 if canonical:
-                    aliases_for_search = [] if anchor_known_initial else [
+                    aliases_for_search = [] if strong_identity else [
                         x for x in clean_candidates[1:8]
                         if normalizar_texto(x) != normalizar_texto(canonical)
                     ]
@@ -5318,7 +5327,7 @@ class Handler(
                             search_trace,
                             # Um título oficial reconhecido pelo OCR não precisa de
                             # pesquisa profunda nem de múltiplas hipóteses.
-                            fast_mode=True if anchor_known_initial else (False if hinted_season else bool(fast_visual and vision.get("confidence",0) >= 0.86))
+                            fast_mode=True if strong_identity else (False if hinted_season else bool(fast_visual and vision.get("confidence",0) >= 0.86))
                         )
                         if hinted_season and results:
                             season_hits=[]
@@ -5345,7 +5354,7 @@ class Handler(
                     known_hit = known_from_ocr or ""
                     mismatch = bool(visual_title and best and _title_match_score(visual_title,best) < 82)
                     ocr_anchor_verified=bool(anchor_known_initial or known_from_ocr)
-                    need_secondary = (not ocr_anchor_verified) and (not best or best_score < 84 or mismatch) and len(clean_candidates) > 1
+                    need_secondary = (not strong_identity) and (not best or best_score < 84 or mismatch) and len(clean_candidates) > 1
                     if need_secondary:
                         import concurrent.futures
                         secondary = [x for x in clean_candidates[1:4] if normalizar_texto(x) != normalizar_texto(canonical)]
@@ -5385,7 +5394,7 @@ class Handler(
                     combined_verify = None
                     # Verificação multimodal só entra se ainda existir conflito.
                     # Preferimos confirmar do que adivinhar.
-                    if (not ocr_anchor_verified) and vision_configured() and (not best or best_score < 84 or mismatch or (vision.get("confidence",0) or 0) < 0.86):
+                    if (not strong_identity) and vision_configured() and (not best or best_score < 84 or mismatch or (vision.get("confidence",0) or 0) < 0.86):
                         combined_verify = openai_vision_web_identify(body, texto[:1800])
                         if combined_verify.get("found"):
                             v_verified=combined_verify.get("canonical_title") or combined_verify.get("title") or canonical
@@ -5413,7 +5422,7 @@ class Handler(
                             results=sorted(results,key=lambda x:x.get("_match_score",0),reverse=True)[:12]
                     else:
                         combined_verify = None
-                    if (not ocr_anchor_verified) and (not results or best_score < 82) and vision_configured() and not offline_identity:
+                    if (not strong_identity) and (not results or best_score < 82) and vision_configured() and not offline_identity:
                         research = openai_web_research(
                             canonical,
                             aliases_for_search[:5],
@@ -5506,8 +5515,8 @@ class Handler(
                 # Quando o OCR encontrou um alias inequívoco, só exibimos registros
                 # que correspondam ao título canônico exato. Isso impede que resultados
                 # de hipóteses secundárias contaminem a lista com obras sem relação.
-                if (anchor_known_initial or known_from_ocr) and results:
-                    exact_anchor=anchor_known_initial or known_from_ocr
+                if strong_identity and results:
+                    exact_anchor=anchor_known_initial or known_from_ocr or canonical
                     exact_results=[]
                     for item in results:
                         if max(
@@ -5515,15 +5524,15 @@ class Handler(
                         ) >= 95:
                             exact_results.append(item)
                     results=exact_results[:5]
-                    if results:
-                        results.sort(key=lambda x:float(x.get("_match_score") or 0),reverse=True)
-                        best=results[0]
+                    results.sort(key=lambda x:float(x.get("_match_score") or 0),reverse=True)
+                    best=results[0] if results else None
                     # A franquia identificada pelo OCR não herda temporadas de
                     # registros de catálogo ou de outra obra da mesma franquia.
-                    for _item in results:
-                        _item.pop("season_number",None)
-                        _item.pop("season_title",None)
-                        _item.pop("season",None)
+                    if anchor_known_initial or known_from_ocr:
+                        for _item in results:
+                            _item.pop("season_number",None)
+                            _item.pop("season_title",None)
+                            _item.pop("season",None)
                 # Confiança operacional: combina fonte visual, OCR e correspondência externa.
                 # Prefer the matched external record as the official poster source.
                 # The uploaded recognition image is never returned as a cover candidate.
