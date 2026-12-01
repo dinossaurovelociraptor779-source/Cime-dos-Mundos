@@ -2799,6 +2799,9 @@ TITLE_ALIASES = {
     "magi": "Magi: The Labyrinth of Magic",
     "noragami": "Noragami",
     "sword art online": "Sword Art Online",
+    "arte da espada online": "Sword Art Online",
+    "arte de espada online": "Sword Art Online",
+    "swordartonline": "Sword Art Online",
     "sao": "Sword Art Online",
     "oregairu": "My Teen Romantic Comedy SNAFU",
     "my teen romantic comedy snafu": "My Teen Romantic Comedy SNAFU",
@@ -5139,7 +5142,11 @@ class Handler(
                 # ------------------------------------------------
                 t_pipeline=time.perf_counter()
                 deep_visual=False
-                anchor_text=""
+                # OCR-âncora roda mesmo quando a IA visual diz que reconheceu.
+                # Isso permite corrigir uma hipótese visual incompatível com texto legível
+                # na própria tela (ex.: "Arte da Espada Online" = Sword Art Online).
+                anchor_text=read_image_anchor_text(body)
+                anchor_known_initial=canonical_title_from_text(anchor_text) or ""
                 if image_vision_configured():
                     vision=image_vision_analyze(body,"",False)
                 else:
@@ -5155,9 +5162,7 @@ class Handler(
                         trace_result={"recognized":False,"provider":"trace.moe","skipped":True,"reason":"Imagem com proporção de capa/pôster; priorizando OCR e catálogo."}
                     if trace_result.get("recognized"):
                         vision=trace_result
-                if not vision.get("recognized"):
-                    anchor_text=read_image_anchor_text(body)
-
+                # Não repete OCR: o passe-âncora já foi executado antes da visão.
                 # A etapa profunda usa o mesmo fallback multi-provedor do caminho rápido.
                 vconf=float(vision.get("confidence",0) or 0) if isinstance(vision,dict) else 0.0
                 fast_visual=bool(vision.get("recognized")) and vconf>=0.86
@@ -5203,6 +5208,14 @@ class Handler(
 
                 clean_candidates = []
                 seen_c = set()
+                # Uma correspondência exata/forte do repertório no OCR da própria tela
+                # tem prioridade sobre uma hipótese visual isolada. A IA não pode
+                # substituir texto inequívoco por uma obra sem relação.
+                if anchor_known_initial:
+                    candidatos=[anchor_known_initial]+[
+                        c for c in candidatos
+                        if normalizar_texto(c)!=normalizar_texto(anchor_known_initial)
+                    ]
                 for c in candidatos:
                     c = limpar_linha(c)
                     if not c:
@@ -5219,7 +5232,7 @@ class Handler(
                     if len(clean_candidates) >= 10:
                         break
 
-                if vtitle and vision.get("confidence", 0) >= 0.85:
+                if vtitle and vision.get("confidence", 0) >= 0.85 and not anchor_known_initial:
                     clean_candidates = [vtitle] + [
                         x for x in clean_candidates
                         if normalizar_texto(x) != normalizar_texto(vtitle)
