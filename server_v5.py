@@ -574,6 +574,8 @@ class Gateway(BaseHTTPRequestHandler):
                     _is_provider_error_text(x.get('synopsis_pt')),
                     not x.get('year'),
                     not x.get('duration'),
+                    not x.get('release_status'),
+                    not x.get('release_date'),
                     not x.get('genres'),
                     not x.get('category'),
                     not x.get('season'),
