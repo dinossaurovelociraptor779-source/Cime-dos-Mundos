@@ -295,6 +295,8 @@ class SmartVisionRegressionTests(unittest.TestCase):
 
     def test_trace_moe_rejects_music_videos_and_raises_similarity_threshold(self):
         self.assertIn('if anilist_format == "MUSIC":', self.source)
+        self.assertIn("Videoclipes, AMVs, músicas", self.source)
+        self.assertIn("não são automaticamente animes", self.source)
         self.assertIn('similarity<0.92', self.source)
         self.assertIn('"trace_format":anilist_format', self.source)
 
