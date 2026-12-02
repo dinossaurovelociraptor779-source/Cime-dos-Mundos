@@ -181,6 +181,8 @@ REGRAS CRÍTICAS:
 - Na resposta season_evidence deve entrar o trecho visual que sustentou a temporada; se não houver, deixe vazio.
 - Quando houver dúvida, forneça até 3 alternativas reais e distintas no campo alternatives.
 - Nunca invente uma obra só porque ela parece visualmente parecida.
+- Videoclipes, AMVs, músicas, trailers e vídeos promocionais NÃO são animes/episódios por si só; identifique a obra de origem somente quando personagens, título ou cena permitirem confirmar isso.
+- Se a imagem mostrar um videoclipe ou material musical sem evidência clara de uma obra de anime, recognized=false e title vazio.
 - Se não houver evidência suficiente, recognized=false e title vazio.
 - confidence deve representar sua confiança real entre 0 e 1.
 """
@@ -736,6 +738,8 @@ REGRAS DE IDENTIFICAÇÃO:
 - NÃO traduza títulos. "Fire Force" continua "Fire Force". Um título traduzido só pode ser tratado como alias para procurar o título oficial.
 - Se houver texto quebrado, reconstrua pelo contexto visual.
 - Não aceite um trecho genérico como título (ex.: "Arte da", "Curtir", "Apareceu").
+- Videoclipes, AMVs, músicas, trailers e vídeos promocionais não são automaticamente animes. Não use o título da música como título do anime.
+- Se a imagem mostrar um videoclipe sem evidência clara da obra de origem, recognized=false, found=false e canonical_title vazio.
 - Se a imagem não permitir uma identificação confiável, recognized=false.
 - Se houver temporada/arco visível (por exemplo, "Swordsmith Village"), identifique temporada e arco separadamente.
 - Nunca deduza uma temporada apenas por aparência do personagem; use texto visível e conhecimento verificável.
