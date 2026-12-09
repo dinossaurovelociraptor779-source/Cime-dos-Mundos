@@ -1,7 +1,7 @@
-const CACHE_NAME = 'cime5-shell-v66-image-ocr';
+const CACHE_NAME = 'cime5-shell-v67-official-rating-stars';
 const IMAGE_CACHE = 'cime5-images-v1';
 const REQUIRED_SHELL = ['/', '/index.html', '/app.html', '/manifest.json'];
-const OPTIONAL_SHELL = ['/cime-logo.svg'];
+const OPTIONAL_SHELL = ['/cime-logo.svg', '/rating-stars-part-00.txt', '/rating-stars-part-01.txt', '/rating-stars-part-02.txt', '/rating-stars-part-03.txt', '/rating-stars-part-04.txt', '/rating-stars-part-05.txt', '/rating-stars-part-06.txt', '/rating-stars-part-07.txt'];
 const IMAGE_HOSTS = new Set([
   'cdn.myanimelist.net',
   's4.anilist.co',
@@ -69,7 +69,7 @@ self.addEventListener('fetch',event=>{
   if(url.origin!==self.location.origin)return;
   if(url.pathname.startsWith('/api/')||url.pathname.startsWith('/oauth/'))return;
   const isApp=url.pathname==='/app'||url.pathname==='/app/';
-  const shell=request.mode==='navigate'||url.pathname==='/'||url.pathname==='/index.html'||isApp||url.pathname==='/app.html'||url.pathname==='/manifest.json'||url.pathname==='/cime-logo.svg';
+  const shell=request.mode==='navigate'||url.pathname==='/'||url.pathname==='/index.html'||isApp||url.pathname==='/app.html'||url.pathname==='/manifest.json'||url.pathname==='/cime-logo.svg'||/^\/rating-stars-part-\d{2}\.txt$/.test(url.pathname);
   if(!shell)return;
   event.respondWith((async()=>{
     const cache=await caches.open(CACHE_NAME);
