@@ -1,7 +1,7 @@
-const CACHE_NAME = 'cime5-shell-v67-official-rating-stars';
+const CACHE_NAME = 'cime5-shell-v68-isolated-small-rating-stars';
 const IMAGE_CACHE = 'cime5-images-v1';
 const REQUIRED_SHELL = ['/', '/index.html', '/app.html', '/manifest.json'];
-const OPTIONAL_SHELL = ['/cime-logo.svg', '/rating-stars-part-00.txt', '/rating-stars-part-01.txt', '/rating-stars-part-02.txt', '/rating-stars-part-03.txt', '/rating-stars-part-04.txt', '/rating-stars-part-05.txt', '/rating-stars-part-06.txt', '/rating-stars-part-07.txt'];
+const OPTIONAL_SHELL = ['/cime-logo.svg', '/rating-stars-part-00.txt', '/rating-stars-part-01.txt', '/rating-stars-part-02.txt', '/rating-stars-part-03.txt'];
 const IMAGE_HOSTS = new Set([
   'cdn.myanimelist.net',
   's4.anilist.co',
