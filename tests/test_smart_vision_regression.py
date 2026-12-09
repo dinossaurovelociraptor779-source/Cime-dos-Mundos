@@ -301,5 +301,10 @@ class SmartVisionRegressionTests(unittest.TestCase):
         self.assertIn('"diagnostics":', self.source)
         self.assertIn('"season_number":season_number', self.source)
 
+    def test_recognition_upload_filename_matches_compressed_mime_type(self):
+        self.assertIn("recognitionBlob.type==='image/jpeg'?'recognition.jpg':f.name", self.app)
+        self.assertIn("'X-Recognition-Original-Name':f.name", self.app)
+        self.assertIn("recognitionBlob=await compressRecognitionImage(f)", self.app)
+
 if __name__ == "__main__":
     unittest.main()
