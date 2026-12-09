@@ -2028,7 +2028,7 @@ $("animeDetails").onclick=e=>{
  if(b){const x=titles.find(a=>a.id==b.dataset.editDetail);if(x)openEdit(x);return;}
  const u=e.target.closest('[data-use-key]');
  if(!u)return;
- const x=window.cimeUseStore?.get(u.dataset.useKey);
+ const x=cimeUseStore.get(u.dataset.useKey);
  if(!x){showToast('⚠️ O resultado expirou. Identifique a imagem novamente.');return;}
  try{
    closeDialog('imageDlg');
