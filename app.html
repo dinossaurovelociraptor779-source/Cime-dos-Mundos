@@ -1090,97 +1090,52 @@ async function deleteAllTitles(){
   dlg.addEventListener('cancel',e=>{e.preventDefault();close()});
 }
 async function deleteSelected(){const ids=[...selectedTitleIds].map(Number).filter(Number.isFinite);if(!ids.length)return;const chosen=ids.map(id=>titles.find(t=>Number(t.id)===id)).filter(Boolean);const dlg=document.createElement('dialog');dlg.innerHTML=`<div class="modal"><h2>🗑️ Confirmar exclusão</h2><p class="muted">Tem certeza que deseja apagar estes <b>${chosen.length}</b> título(s)? O progresso e histórico desses títulos também serão removidos.</p><div class="bulk-confirm-list">${chosen.map(x=>`<div class="bulk-confirm-item"><b>${esc(x.name)}</b><span class="muted"> · ${esc(x.category||'Título')}</span></div>`).join('')}</div><div class="actions"><button class="btn" id="bulkCancel">Cancelar</button><button class="btn danger" id="bulkConfirm">🗑️ Sim, apagar</button></div></div>`;document.body.appendChild(dlg);dlg.showModal();const close=()=>{try{dlg.close()}catch{}dlg.remove()};dlg.querySelector('#bulkCancel').onclick=close;dlg.querySelector('#bulkConfirm').onclick=async()=>{const btn=dlg.querySelector('#bulkConfirm');btn.disabled=true;btn.textContent='⏳ Apagando…';try{const r=await api('/api/titles/bulk-delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids})});selectedTitleIds.clear();close();await load();showToast(`✅ ${r.deleted||0} título(s) apagado(s).${r.missing?.length?` ${r.missing.length} não existiam mais.`:''}`)}catch(e){btn.disabled=false;btn.textContent='🗑️ Sim, apagar';showToast('❌ '+e.message)}};dlg.addEventListener('cancel',e=>{e.preventDefault();close()});}
-function ratingStarMarkup(value,item){
+function ensureCimeRatingSprite(){
+ if(window.__cimeRatingSpritePromise)return window.__cimeRatingSpritePromise;
+ const paths=Array.from({length:8},(_,i)=>'/rating-stars-part-'+String(i).padStart(2,'0')+'.txt');
+ window.__cimeRatingSpritePromise=Promise.all(paths.map(async path=>{
+  const response=await fetch(path,{cache:'force-cache'});
+  if(!response.ok)throw new Error('Falha ao carregar '+path+' ('+response.status+')');
+  return response.text();
+ })).then(parts=>{
+  const base64=parts.join('').replace(/\s/g,'');
+  const binary=atob(base64);
+  const bytes=new Uint8Array(binary.length);
+  for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+  const url=URL.createObjectURL(new Blob([bytes],{type:'image/webp'}));
+  document.documentElement.style.setProperty('--cime-rating-sprite','url("'+url+'")');
+  window.__cimeRatingSpriteUrl=url;
+  return url;
+ }).catch(error=>{
+  console.warn('[Cime] Não foi possível carregar as estrelas oficiais:',error);
+  window.__cimeRatingSpritePromise=null;
+  return null;
+ });
+ return window.__cimeRatingSpritePromise;
+}
+function ratingStarMarkup(value,item,variant='cover'){
  const n=Number(value);
- if(!Number.isFinite(n)||n<1||n>10)return '<span class="cover-rating ghost">Cime 5.0</span>';
+ if(!Number.isFinite(n)||n<1||n>10)return '';
  const score=Math.max(1,Math.min(10,Math.round(n)));
- const title=String(item?.name||item?.title_english||item?.title_romaji||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
- const numeric={
-  1:{theme:'water',ornament:'≋',label:'Afundando'},
-  2:{theme:'web',ornament:'🕸️',label:'Abandono'},
-  3:{theme:'ice',ornament:'♛',label:'Gelo'},
-  4:{theme:'nature',ornament:'❧',label:'Natureza'},
-  5:{theme:'swords',ornament:'⚔',label:'Espadas'},
-  6:{theme:'comet',ornament:'✦',label:'Estrela cadente'},
-  7:{theme:'mahoraga',ornament:'☸',label:'Roda de Mahoraga'},
-  8:{theme:'royal',ornament:'♛',label:'Realeza'},
-  9:{theme:'christmas',ornament:'🎅',label:'Natal'},
-  10:{theme:'premium10',ornament:'✦',label:'Nota máxima · tema especial'}
- };
- const franchise=[
-  {re:/arcane/,theme:'arcane',ornament:'✧',label:'Arcane · Hextech'},
-  {re:/naruto|ナルト/,theme:'naruto',ornament:'🍥',label:'Naruto'},
-  {re:/fire force|enen no shouboutai/,theme:'fire-force',ornament:'🔥',label:'Fire Force'},
-  {re:/my hero academia|boku no hero|deku/,theme:'deku',ornament:'💚',label:'My Hero Academia'},
-  {re:/sword art online|\bsao\b/,theme:'sao',ornament:'⚔',label:'Sword Art Online'},
-  {re:/a couple of cuckoos|kakkou no iinazuke/,theme:'cuckoos',ornament:'🐣',label:'A Couple of Cuckoos'},
-  {re:/the flash/,theme:'flash',ornament:'⚡',label:'The Flash'},
-  {re:/your name|kimi no na wa/,theme:'your-name',ornament:'🌌',label:'Your Name'},
-  {re:/shadows house/,theme:'shadows-house',ornament:'🕯',label:'Shadows House'},
-  {re:/wakfu/,theme:'wakfu',ornament:'✧',label:'Wakfu'},
-  {re:/jurassic world/,theme:'jurassic',ornament:'🦖',label:'Jurassic World'},
-  {re:/skylanders academy/,theme:'skylanders',ornament:'🐉',label:'Skylanders Academy'},
-  {re:/the witcher/,theme:'witcher',ornament:'🐺',label:'The Witcher'},
-  {re:/zom 100|bucket list of the dead/,theme:'zom100',ornament:'🧟',label:'Zom 100'},
-  {re:/a bussola de ouro|golden compass/,theme:'compass',ornament:'🧭',label:'A Bússola de Ouro'},
-  {re:/mech cadets|os cadetes mech/,theme:'mech',ornament:'🤖',label:'Mech Cadets'}
- ];
- const custom=n>=9.95?franchise.find(entry=>entry.re.test(title)):null;
- const spec=custom||numeric[score];
- const theme=custom?custom.theme:spec.theme;
- const ornament=spec.ornament;
- const extra=theme==='arcane'
-  ? '<span class="rating-hextech-core" aria-hidden="true"><svg viewBox="0 0 64 64"><path class="hex-face-a" d="M32 3 55 16 55 43 32 57 9 43 9 16Z"/><path class="hex-face-b" d="M32 3 32 30 9 16ZM32 3 55 16 32 30ZM9 16 32 30 32 57 9 43ZM55 16 32 30 32 57 55 43Z"/><path class="hex-rune" d="M24 18 32 12 40 18 40 25 32 30 24 25ZM20 37 26 33 32 37 38 33 44 37M32 30V48"/></svg></span>'
-  : theme==='mahoraga'
-   ? '<span class="rating-wheel" aria-hidden="true">☸</span>'
-   : theme==='comet'
-    ? '<span class="rating-comet-trail" aria-hidden="true"></span>'
-    : theme==='water'
-     ? '<span class="rating-water-bubbles" aria-hidden="true">· ˚ ○</span>'
-     : theme==='web'
-      ? '<span class="rating-web-lines" aria-hidden="true">⌁</span>'
-      : theme==='ice'
-       ? '<span class="rating-ice-flakes" aria-hidden="true">❄</span>'
-       : theme==='nature'
-        ? '<span class="rating-leaves" aria-hidden="true">❧</span><span class="rating-nature-flower" aria-hidden="true">✿</span>'
-        : theme==='swords'
-         ? ''
-         : theme==='royal'
-          ? '<span class="rating-chain" aria-hidden="true">⛓</span><span class="rating-jewel" aria-hidden="true">◆</span>'
-          : theme==='christmas'
-           ? '<span class="rating-christmas-set" aria-hidden="true">🎄🎁</span><span class="rating-snow" aria-hidden="true">✧</span>'
-           : theme==='naruto'
-            ? '<span class="rating-chakra-ring" aria-hidden="true">◌</span>'
-            : '';
- const label=custom?spec.label:spec.label;
- return '<span class="cover-rating decorated-rating cime-rating-badge rating-theme-'+theme+'" title="'+esc(spec.label||('Nota '+n.toFixed(1)+'/10'))+' · '+esc(n.toFixed(1))+'/10" aria-label="'+esc(spec.label||'Nota')+' '+esc(n.toFixed(1))+' de 10"><span class="rating-star-wrap"><svg class="rating-star-svg" viewBox="0 0 100 100" aria-hidden="true"><path d="M50 5 62 36 96 38 70 59 79 93 50 74 21 93 30 59 4 38 38 36Z"/></svg></span><span class="rating-ornament" aria-hidden="true">'+ornament+'</span>'+extra+(custom&&theme!=='arcane'?'<span class="rating-franchise-glow" aria-hidden="true"></span>':'')+'<b class="rating-value">'+esc(n.toFixed(1))+'</b></span>';
+ const col=(score-1)%5,row=Math.floor((score-1)/5);
+ ensureCimeRatingSprite();
+ const label='Nota '+n.toFixed(1)+' de 10';
+ return '<span class="cime-rating-art is-'+variant+'" role="img" aria-label="'+esc(label)+'" title="'+esc(label)+'" style="background-position:'+(col*25)+'% '+(row*100)+'%"></span>';
 }
 function ratingCollectionPreviewHtml(){
- const entries=[
-  {n:1,name:'Afundando',desc:'Água, bolhas e correntes'},
-  {n:2,name:'Abandono',desc:'Vermelho e teias, sem aranha'},
-  {n:3,name:'Gelo',desc:'Coroa cristalina de gelo'},
-  {n:4,name:'Natureza',desc:'Folhas, flores e vida'},
-  {n:5,name:'Espadas',desc:'Duas lâminas pequenas'},
-  {n:6,name:'Estrela cadente',desc:'Dourada, fogo e trilha longa'},
-  {n:7,name:'Mahoraga',desc:'Prata e roda segmentada'},
-  {n:8,name:'Realeza',desc:'Roxo, joias, ouro e manto'},
-  {n:9,name:'Natal',desc:'Gorro, árvore, presentes e neve'}
- ];
- const cards=entries.map(e=>'<article class="star-preview-card"><div class="star-preview-mark">'+ratingStarMarkup(e.n,{name:''})+'</div><b>'+e.n+'.0 · '+e.name+'</b><small>'+e.desc+'</small></article>').join('');
- const arcane=ratingStarMarkup(10,{name:'Arcane'});
- const naruto=ratingStarMarkup(10,{name:'Naruto'});
- return '<div class="star-preview-intro"><span class="eyebrow">CIME DOS MUNDOS 5.0</span><h2>⭐ Coleção de estrelas</h2><p>Prévia dos nove estilos de nota e das estrelas personalizadas de obras com avaliação 10/10. A estrela continua sendo o elemento principal.</p></div><div class="star-preview-grid">'+cards+'</div><section class="star-preview-custom"><div class="star-preview-card star-preview-feature"><div class="star-preview-mark">'+arcane+'</div><b>10.0 · Arcane</b><small>Núcleo Hextech azul, multifacetado, com runas e energia ciano.</small></div><div class="star-preview-card star-preview-feature"><div class="star-preview-mark">'+naruto+'</div><b>10.0 · Naruto</b><small>Versão independente, com chakra e espiral próprios.</small></div></section><p class="star-preview-footnote">As obras que receberem 10/10 terão um tema próprio quando houver uma identidade definida. Temas de universos diferentes não serão misturados.</p>';
+ const cards=Array.from({length:10},(_,i)=>{
+  return '<article class="star-preview-card" aria-label="Estrela da nota '+(i+1)+'.0"><div class="star-preview-mark">'+ratingStarMarkup(i+1,{},'preview')+'</div></article>';
+ }).join('');
+ return '<div class="star-preview-intro"><span class="eyebrow">CIME DOS MUNDOS 5.0</span><h2>Estrelas das avaliações</h2><p>As dez artes oficiais, na mesma ordem da imagem enviada.</p></div><div class="star-preview-grid">'+cards+'</div>';
 }
 function openStarCollectionPreview(){
  let dlg=$('starCollectionPreviewDlg');
- if(!dlg){
-  dlg=document.createElement('dialog');dlg.id='starCollectionPreviewDlg';dlg.className='star-collection-dialog';document.body.appendChild(dlg);
- }
+ if(!dlg){dlg=document.createElement('dialog');dlg.id='starCollectionPreviewDlg';dlg.className='star-collection-dialog';document.body.appendChild(dlg);}
  dlg.innerHTML='<div class="star-collection-modal"><div class="star-collection-head"><button class="btn mini" type="button" id="closeStarCollection" aria-label="Fechar">✕ Fechar</button></div>'+ratingCollectionPreviewHtml()+'</div>';
  dlg.querySelector('#closeStarCollection').onclick=()=>closeDialog('starCollectionPreviewDlg');
  dlg.addEventListener('click',event=>{if(event.target===dlg)closeDialog('starCollectionPreviewDlg')},{once:true});
  openDialog('starCollectionPreviewDlg');
+ ensureCimeRatingSprite();
 }
 function safeSynopsisOf(x){return [x?.synopsis_pt,x?.synopsis,x?.description].map(value=>String(value||'').replace(/\s+/g,' ').trim()).find(value=>value.length>=8&&!/QUERY LENGTH LIMIT EXCEEDED|MAX ALLOWED QUERY/i.test(value))||''}
 function card(x,priority=false){const film=isFilmTitle(x),p=film?-1:pct(x),se=film?"":franchiseLabel(x),ss=film?[]:seasonEntries(x),currentTotal=film?0:currentSeasonEpisodeTotal(x),np=film?null:nextPosition(x);const badge=ratingStarMarkup(x.rating,x);const sel=selectedTitleIds.has(String(x.id));const synopsis=safeSynopsisOf(x);const notePreview=cleanReviewNotes(x.notes).replace(/\s+/g,' ').trim();const preview=notePreview||synopsis;return `<article class="card ${sel?'is-selected':''}" data-card-id="${x.id}"><input class="select-box" type="checkbox" aria-label="Selecionar ${esc(x.name)}" data-select-title="${x.id}" ${sel?'checked':''}><div class="cover-wrap">${coverMarkup(x,badge,priority)}</div><div class="card-body"><div class="title">${esc(x.name)}</div>${x.title_english?`<div class="sub">${esc(x.title_english)}</div>`:""}${preview?`<div class="card-synopsis">${esc(preview.slice(0,260))}</div>`:""}<div class="chips"><span class="chip">${esc(x.category)}</span>${statusBadgeMarkup(x.status)}${!film&&(x.total_episodes||x.episodes!=null)?`<span class="chip">📺 ${x.total_episodes||x.episodes} episódios${(ss.length>1)?" na série":""}</span>`:""}${se?`<span class="chip">📚 T${esc(se)}</span>`:""}</div>${genreBadges(x)}${p===-1?"":isAbandonedStatus(x.status)?`<div class="progress-row"><span>▶️ Progresso geral</span><b>🕸️ Abandonado · 100%</b></div><div class="progress progress-abandoned" role="progressbar" aria-label="Obra abandonada; progresso encerrado" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><i style="width:100%"></i></div>`:p==null?`<div class="progress-row"><span>▶️ ${currentTotal?`T${x.current_season||1} · Episódio ${x.current_episode||0}/${currentTotal}`:"Progresso geral"}</span><b>${String(x.status||"").toLowerCase()==="pausado"?"Ⅱ Pausado":String(x.status||"").toLowerCase()==="aguardando"?"⏳ Aguardando":"⏳ Pendente: progresso"}</b></div>`:`<div class="progress-row"><span>▶️ Progresso geral${currentTotal?` · T${x.current_season||1} · Episódio ${x.current_episode||0}/${currentTotal}`:""}</span><b>${p}%</b></div><div class="progress"><i style="width:${p}%"></i></div>`}<div class="card-actions"><button data-open="${x.id}">📖 Abrir painel</button>${np?`<button data-plus="${x.id}">▶️ ${esc(np.label)}</button>`:""}</div><div class="meta">${x.start_date?`<span>📅 Início: ${esc(datePT(x.start_date))}</span>`:""}${x.end_date?`<span>🏁 Término: ${esc(datePT(x.end_date))}</span>`:""}${!x.start_date&&!x.end_date?`<span>📆 Datas não informadas</span>`:""}${ss.length>1?`<span>🎬 ${ss.length} temporadas agrupadas</span>`:""}</div></div></article>`}
@@ -1257,7 +1212,7 @@ function renderAnimePanel(x, selectedSeason, historyRows, historyError=""){
     const episodeFallback=Number(currentSeason===Number(x.current_season||1)?x.current_episode||0:0)||0;
     const currentEp=Math.max(0,selectedSeasonEntry.current_episode!=null&&Number.isFinite(seasonCurrentEpisode)?seasonCurrentEpisode:episodeFallback,historyBySeason.get(currentSeason)||0,(/^(conclu[ií]do|completed|finished)$/i.test(String(selectedSeasonEntry.status||''))||completed)&&currentTotal?currentTotal:0);
     const missing=value=>value==null||(typeof value==="string"&&!value.trim())||(Array.isArray(value)&&!value.length);
-    const field=(label,value,display=value)=>missing(value)?'':`<div class="panel-field"><b>${esc(label)}</b><div class="muted">${esc(String(display))}</div></div>`;
+    const field=(label,value,display=value,raw=false)=>missing(value)?'':`<div class="panel-field"><b>${esc(label)}</b><div class="muted">${raw?String(display):esc(String(display))}</div></div>`;
     const synopsis=safeSynopsisOf(x);
     const favorite=Number(x.favorite)===1||x.favorite===true;
     const covers=Array.from(new Set([...(seasonCovers(x)||[]),x.cover||""].filter(Boolean))).slice(0,3);
@@ -1275,14 +1230,14 @@ function renderAnimePanel(x, selectedSeason, historyRows, historyError=""){
       const seasonTotal=Number(season.episodes||currentSeasonEpisodeTotal(x,number)||0);
       const seasonWatched=Number(season.current_episode??(number===currentSeason?currentEp:0))||0;
       const seasonPercent=/^(conclu[ií]do|completed|finished)$/i.test(String(seasonStatus))?100:(seasonTotal>0?Math.min(100,Math.round(seasonWatched/seasonTotal*100)):0);
-      const meta=[season.episodes!=null?`${esc(String(season.episodes))} episódios`:'',season.score!=null?`⭐ ${esc(String(season.score))}`:''].filter(Boolean).join(' · ');
+      const meta=[season.episodes!=null?`${esc(String(season.episodes))} episódios`:'',season.score!=null?ratingStarMarkup(season.score,{},'inline'):''].filter(Boolean).join(' · ');
       return `<div class="season-item"><div class="season-main">${seasonCover?`<img src="${esc(seasonCover)}" alt="Capa da temporada ${number}" class="season-thumb" loading="lazy" decoding="async" onerror="this.remove()">`:""}<div class="season-copy"><b>${esc(season.name||("Temporada "+number))}</b>${meta?`<div class="muted">${meta}</div>`:""}<div class="season-progress"><i style="width:${seasonPercent}%"></i></div><label class="season-status-label" for="seasonStatus-${esc(x.id)}-${number}">Status da temporada</label><select id="seasonStatus-${esc(x.id)}-${number}" class="season-status-select" data-panel-season-status="${esc(x.id)}" data-season="${number}">${seasonStatusOptions.map(([value,label])=>`<option value="${esc(value)}" ${String(seasonStatus)===value?'selected':''}>${esc(label)}</option>`).join('')}</select>${seasonSynopsis?`<div class="muted season-synopsis">${esc(seasonSynopsis)}</div>`:""}</div></div><button class="btn" data-panel-season="${esc(x.id)}" data-season="${number}">Ver temporada</button></div>`;
     }).join("")}</div>`;    const historyMarkup=history.length?`<h3 class="section-title">🕘 Últimos episódios registrados</h3><div class="history-list">${history.slice(0,8).map(row=>`<div>📺 T${esc(row.season??"?")} · Episódio ${esc(row.episode??"?")} <span class="muted">· ${esc(row.watched_at||"")}</span></div>`).join("")}</div>`:historyError?`<div class="note danger" role="alert"><b>Não foi possível carregar temporadas e episódios agora.</b><div style="margin-top:6px">${esc(historyError)}</div><button class="btn mini" type="button" data-panel-retry="${esc(x.id)}" data-season="${Number(selectedSeason||0)}" style="margin-top:10px">↻ Tentar novamente</button></div>`:"";
     panel.innerHTML=`<div class="panel-toolbar"><span class="panel-kicker">🌌 Cime dos Mundos 5.0</span><button class="btn mini" type="button" data-panel-close title="Voltar à biblioteca" aria-label="Voltar à biblioteca">← Voltar à biblioteca</button></div>
       <div class="panel-head">${coverMarkup}<div class="panel-info"><h2>${esc(x.name||"⏳ Pendente: nome")}</h2>${x.title_english?`<div class="sub">🌐 ${esc(x.title_english)}</div>`:""}<div class="chips">${x.status?`<span class="chip">${esc(statusPT(x.status))}</span>`:`<span class="chip">⏳ Pendente: status</span>`}${favorite?`<span class="chip">❤️ Favorito</span>`:""}${!completed?`<span class="chip">📺 ${sp.watched??"?"}/${sp.total??"?"} episódios</span>`:""}</div>${genreBadges(x)}<div class="synopsis" style="margin-top:12px;white-space:pre-wrap">${synopsis?esc(synopsis):""}</div></div></div>
       <div class="panel-box ${completed?"is-completed":""}"><div class="progress-row"><b>▶️ Progresso geral</b><b>${completed?'Concluído':sp.percent!=null?sp.percent+"%":"Não informado"}</b></div><div class="progress"><i style="width:${completed?100:(sp.percent??0)}%"></i></div><div class="next-row"><span>${completed?'Todas as temporadas marcadas como concluídas':`Temporada ${currentSeason} · Episódio ${currentEp}/${currentTotal||"?"}`}</span>${!completed&&next?`<button class="btn primary" data-panel-next="${esc(x.id)}" data-season="${Number(next.season||currentSeason)}" data-next-episode="${Number(next.episode||0)}">▶️ ${esc(next.label||"Próximo episódio")}</button>`:""}</div>${currentTotal?`<div class="episode-track"><div class="episode-track-title"><b>📺 Episódios da temporada selecionada</b><span class="muted">${currentEp}/${currentTotal}</span></div><div class="episode-list">${episodeButtons}</div>${currentTotal>120?`<div class="muted">Mostrando os primeiros 120 episódios; total cadastrado: ${currentTotal}.</div>`:""}</div>`:`<div class="note">O total de episódios desta temporada ainda não foi informado.</div>`}${!completed?`<div class="panel-episode-editor"><label for="panelEpisodeNumber">Registrar episódio assistido · Temporada ${currentSeason}</label><div class="panel-episode-entry"><input id="panelEpisodeNumber" type="number" min="0" max="${currentTotal||10000}" step="1" value="${currentEp}" inputmode="numeric" aria-label="Número do último episódio assistido"><button class="btn primary" type="button" data-panel-set-episode="${esc(x.id)}" data-season="${currentSeason}">Salvar episódio</button></div><small>Opcional: atualize somente quando quiser registrar até qual episódio assistiu.</small></div>`:`<div class="note">Todas as temporadas estão marcadas como concluídas. O registro manual fica disponível enquanto você estiver assistindo.</div>`}</div>
       <h3 class="section-title">📚 Temporadas</h3>${seasonsMarkup}
-      <h3 class="section-title">📋 Informações do cadastro</h3><div class="panel-grid">${field("Data de início",x.start_date,datePT(x.start_date))}${field("Data de término",x.end_date,datePT(x.end_date))}${field("Nota pessoal",x.rating,x.rating==null?null:"⭐ "+x.rating)}${field("Favorito",true,favorite?"Sim":"Não")}${field("Gêneros",genresArr(x))}</div>
+      <h3 class="section-title">📋 Informações do cadastro</h3><div class="panel-grid">${field("Data de início",x.start_date,datePT(x.start_date))}${field("Data de término",x.end_date,datePT(x.end_date))}${field("Nota pessoal",x.rating,ratingStarMarkup(x.rating,x,"inline"),true)}${field("Favorito",true,favorite?"Sim":"Não")}${field("Gêneros",genresArr(x))}</div>
       ${(()=>{const notes=cleanReviewNotes(x.notes).replace(/^.*Cálculo da nota:.*$/gim,"").trim();return `<div class="panel-box"><h3 style="margin:0 0 10px">📝 Minha avaliação</h3><div style="white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65;color:#d4dbea">${notes?esc(notes):"Nenhuma observação adicionada."}</div></div>`;})()}${historyMarkup}
       <div class="actions"><button class="btn" data-panel-fav="${esc(x.id)}">${favorite?"❤️ Remover favorito":"🤍 Favoritar"}</button><button class="btn" data-panel-edit="${esc(x.id)}">✏️ Editar</button></div>`;
   }catch(error){
@@ -3111,7 +3066,7 @@ img{max-width:100%}
     let progress=null;try{if(typeof pct==='function'){const value=pct(x);if(value!=null&&Number.isFinite(Number(value)))progress=Math.max(0,Math.min(100,Number(value)));}}catch(_){}
     const ep=Number(x.current_episode||0),season=Number(x.current_season||1);
     const total=Number(x.episodes||x.total_episodes||0);
-    const rating=x.rating!==null&&x.rating!==undefined&&x.rating!==''?'<span class="c5-home-rating">⭐ '+e(Number(x.rating).toFixed(1))+'</span>':'';
+    const rating=x.rating!==null&&x.rating!==undefined&&x.rating!==''?ratingStarMarkup(x.rating,x,'home'):'';
     const prog=x.status==='Assistindo'&&progress!=null?'<span class="c5-home-poster-status"><span class="c5-home-progress"><i style="width:'+progress+'%"></i></span></span>':'';
     const subtitle=x.status==='Assistindo'&&total?'T'+season+' · Episódio '+ep+'/'+total:(typeof statusPT==='function'?statusPT(x.status||'Quero assistir'):x.status||'Quero assistir');
     const picture=cover?'<img src="'+e(cover)+'" alt="Capa de '+e(name)+'" loading="lazy" decoding="async" onerror="this.style.display=\'none\'">':'<span class="c5-home-placeholder">'+iconFor(x)+'</span>';
@@ -4436,82 +4391,21 @@ document.getElementById('manualCoverRemove')?.addEventListener('click',()=>{
 #detailsDlg .season-item>button{flex:0 0 auto}
 @media(max-width:700px){#detailsDlg .season-item{display:grid;grid-template-columns:minmax(0,1fr);gap:9px}#detailsDlg .season-item>button{width:100%;min-height:40px}#detailsDlg .season-status-select{width:100%;max-width:none}#detailsDlg .season-progress{max-width:none}}
 </style><style id="cime-desktop-no-back-v1">@media(min-width:761px){header .nav #cimeBackButton{display:none!important}}
-/* Cime 5.0 — coleção de estrelas: estrela principal, ornamentos pequenos e leitura em cards */
-.cime-rating-badge{--star-fill:#f6d66b;--star-edge:#9b741d;--star-glow:rgba(250,204,21,.3);position:absolute;left:10px;bottom:10px;display:inline-flex;align-items:center;gap:2px;padding:4px 7px 4px 5px;border-radius:999px;background:rgba(5,9,19,.82);border:1px solid color-mix(in srgb,var(--star-edge) 60%,transparent);box-shadow:0 2px 12px var(--star-glow),inset 0 0 8px rgba(255,255,255,.04);backdrop-filter:blur(8px);overflow:visible;min-height:23px}
-.cime-rating-badge .rating-star-wrap{position:relative;z-index:1;display:inline-flex;width:20px;height:20px;align-items:center;justify-content:center;flex:none}
-.cime-rating-badge .rating-star-svg{width:100%;height:100%;overflow:visible;filter:drop-shadow(0 0 4px var(--star-glow))}
-.cime-rating-badge .rating-star-svg path{fill:var(--star-fill);stroke:var(--star-edge);stroke-width:3;stroke-linejoin:round}
-.cime-rating-badge .rating-ornament{position:relative;z-index:2;margin-left:-8px;margin-top:-12px;font-size:11px;line-height:1;text-shadow:0 1px 3px #000;filter:drop-shadow(0 0 3px var(--star-glow))}
-.cime-rating-badge .rating-value{position:relative;z-index:3;font-size:11px;line-height:1;font-weight:900;color:#fff;letter-spacing:-.2px;margin-left:1px;text-shadow:0 1px 3px #000}
-.rating-theme-water{--star-fill:#26baff;--star-edge:#0875cb;--star-glow:rgba(0,161,255,.55)}
-.rating-theme-water:after{content:"";position:absolute;inset:-3px -4px;border-radius:50%;background:radial-gradient(ellipse at 30% 70%,rgba(0,191,255,.23),transparent 65%);pointer-events:none}
-.rating-water-bubbles{position:absolute;left:-3px;top:-9px;color:#9eeaff;font-size:9px;letter-spacing:2px}
-.rating-theme-web{--star-fill:#ff5361;--star-edge:#a51d35;--star-glow:rgba(235,48,68,.38)}
-.rating-web-lines{position:absolute;top:-8px;left:1px;color:#ffc1c5;font-size:12px;transform:rotate(-25deg)}
-.rating-theme-ice{--star-fill:#b8f2ff;--star-edge:#5aaed7;--star-glow:rgba(112,220,255,.54)}
-.rating-ice-flakes{position:absolute;top:-10px;left:3px;color:#dffaff;font-size:12px}
-.rating-theme-nature{--star-fill:#8ee66e;--star-edge:#318447;--star-glow:rgba(82,214,94,.4)}
-.rating-leaves{position:absolute;top:-9px;left:2px;color:#b4ff9f;font-size:13px;transform:rotate(-20deg)}
-.rating-theme-swords{--star-fill:#4ba9ff;--star-edge:#1958aa;--star-glow:rgba(38,141,255,.48)}
-.rating-sword-pair{position:absolute;top:-10px;left:3px;color:#f0f8ff;font-size:12px;text-shadow:0 1px 3px #06152f}
-.rating-theme-comet{--star-fill:#ffd76c;--star-edge:#bd781a;--star-glow:rgba(255,151,37,.58)}
-.rating-comet-trail{position:absolute;z-index:0;left:-22px;top:9px;width:30px;height:5px;border-radius:50%;transform:rotate(-28deg);background:linear-gradient(90deg,transparent,#ff6b22 45%,#fff3a6);filter:blur(1px);box-shadow:0 0 7px #ff8b22}
-.rating-theme-mahoraga{--star-fill:#e7edf5;--star-edge:#8a9bab;--star-glow:rgba(210,225,245,.5)}
-.rating-wheel{position:absolute;top:-14px;left:3px;font-size:15px;line-height:1;color:#ecf3ff;text-shadow:0 0 5px #b8d5ff,0 1px 3px #000}
-.rating-theme-royal{--star-fill:#d5a3ff;--star-edge:#8b54ba;--star-glow:rgba(177,105,255,.52)}
-.rating-chain{position:absolute;top:-9px;left:4px;color:#f7d98a;font-size:11px}
-.rating-theme-christmas{--star-fill:#8cceff;--star-edge:#347cb7;--star-glow:rgba(84,176,255,.42)}
-.rating-snow{position:absolute;top:-8px;right:4px;color:#e8f8ff;font-size:10px}
-.rating-theme-arcane{--star-fill:#4fcfff;--star-edge:#087cae;--star-glow:rgba(14,176,255,.78);background:rgba(1,16,39,.9);border-color:rgba(71,200,255,.75);box-shadow:0 0 13px rgba(0,164,255,.44),inset 0 0 9px rgba(30,169,255,.15)}
-.rating-theme-arcane .rating-star-svg path{fill:#138ed2;stroke:#9af0ff;stroke-width:4}
-.rating-hextech-core{position:absolute;z-index:2;left:6px;top:4px;width:11px;height:11px;filter:drop-shadow(0 0 5px #54e6ff)}
-.rating-hextech-core svg{width:100%;height:100%;overflow:visible}
-.rating-hextech-core path:first-child{fill:#063d77;stroke:#9cf5ff;stroke-width:2}
-.rating-hextech-core .hex-face-a{fill:#0b8bc9;opacity:.95}
-.rating-hextech-core .hex-face-b{fill:none;stroke:#58e6ff;stroke-width:1.8;stroke-linejoin:round}
-.rating-hextech-core .hex-rune{fill:none;stroke:#e1ffff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.rating-theme-arcane .rating-ornament{color:#c3fbff}
-.rating-theme-naruto{--star-fill:#ff9b3d;--star-edge:#b74316;--star-glow:rgba(255,111,30,.66);background:rgba(35,12,4,.88);border-color:#f18a3d}
-.rating-theme-naruto .rating-star-svg path{fill:#ff8b25;stroke:#ffe1a1}
-.rating-chakra-ring{position:absolute;z-index:2;left:7px;top:4px;color:#ffe5a8;font-size:12px;text-shadow:0 0 6px #ff6b1b}
-.rating-theme-fire-force{--star-fill:#ff8d39;--star-edge:#b73517;--star-glow:rgba(255,93,32,.6)}
-.rating-theme-deku{--star-fill:#63e7a3;--star-edge:#1c9561;--star-glow:rgba(68,245,150,.55)}
-.rating-theme-sao{--star-fill:#6ca8ff;--star-edge:#3457bb;--star-glow:rgba(85,145,255,.58)}
-.rating-theme-cuckoos{--star-fill:#ffd18a;--star-edge:#c47e3a;--star-glow:rgba(255,182,94,.52)}
-.rating-theme-flash{--star-fill:#ffc54e;--star-edge:#cc4e29;--star-glow:rgba(255,113,35,.62)}
-.rating-theme-your-name{--star-fill:#92aaff;--star-edge:#5c5dba;--star-glow:rgba(120,127,255,.55)}
-.rating-theme-shadows-house{--star-fill:#b5b5c9;--star-edge:#5e607d;--star-glow:rgba(168,168,205,.48)}
-.rating-theme-wakfu{--star-fill:#64e4ee;--star-edge:#2787ac;--star-glow:rgba(48,211,234,.52)}
-.rating-theme-jurassic{--star-fill:#9bd06a;--star-edge:#4c7b36;--star-glow:rgba(111,187,66,.52)}
-.rating-theme-skylanders{--star-fill:#a4a5ff;--star-edge:#6563bd;--star-glow:rgba(120,113,255,.55)}
-.rating-theme-witcher{--star-fill:#d4e0e7;--star-edge:#687d8c;--star-glow:rgba(194,226,248,.5)}
-.rating-theme-zom100{--star-fill:#ff7878;--star-edge:#b63340;--star-glow:rgba(255,75,83,.5)}
-.rating-theme-compass{--star-fill:#f1d18b;--star-edge:#9b793d;--star-glow:rgba(255,207,117,.5)}
-.rating-theme-mech{--star-fill:#9fc5d8;--star-edge:#4c718c;--star-glow:rgba(82,179,218,.52)}
+/* Cime 5.0 — artes oficiais das notas 1.0 a 10.0 */
+.cime-rating-art{display:inline-block;flex:0 0 auto;vertical-align:middle;background-image:var(--cime-rating-sprite);background-repeat:no-repeat;background-size:500% 200%;background-color:transparent;mix-blend-mode:screen;pointer-events:none}
+.cime-rating-art.is-cover{position:absolute;left:8px;bottom:8px;z-index:5;width:64px;aspect-ratio:120/146}
+.cime-rating-art.is-home{position:absolute;left:5px;bottom:5px;z-index:5;width:46px;aspect-ratio:120/146}
+.cime-rating-art.is-inline{position:relative;width:34px;aspect-ratio:120/146;margin:0 3px}
+.cime-rating-art.is-preview{position:relative;width:min(100%,120px);aspect-ratio:120/146}
 .star-collection-dialog{width:min(900px,calc(100vw - 24px));max-width:900px;max-height:88dvh;padding:0;border:1px solid rgba(130,160,220,.24);border-radius:22px;background:#0b101b;color:#edf3ff;box-shadow:0 25px 80px rgba(0,0,0,.55);overflow:auto}
 .star-collection-dialog::backdrop{background:rgba(0,4,12,.78);backdrop-filter:blur(7px)}
 .star-collection-modal{padding:22px}
 .star-collection-head{display:flex;justify-content:flex-end;margin-bottom:4px}
 .star-preview-intro h2{font-size:22px;margin:5px 0 7px}
-.star-preview-intro p,.star-preview-footnote{color:#aab8ce;font-size:13px;line-height:1.55}
+.star-preview-intro p{color:#aab8ce;font-size:13px;line-height:1.55}
 .star-preview-intro .eyebrow{font-size:10px;letter-spacing:2px;color:#78c9ed;font-weight:800}
 .star-preview-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-top:18px}
-.star-preview-card{min-width:0;min-height:112px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;padding:12px 7px;border:1px solid rgba(132,155,190,.17);border-radius:15px;background:radial-gradient(circle at 50% 15%,rgba(81,119,175,.14),transparent 68%),#111a29;text-align:center}
-.star-preview-card>b{font-size:12px;color:#f1f5fc}
-.star-preview-card>small{font-size:10px;color:#9caec6;line-height:1.4}
-.star-preview-mark{height:48px;display:flex;align-items:center;justify-content:center;position:relative}
-.star-preview-mark .cover-rating{position:relative;left:auto;bottom:auto;transform:scale(1.3);transform-origin:center;background:rgba(3,9,19,.9)}
-.star-preview-custom{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px}
-.star-preview-feature{min-height:130px}
-.star-preview-feature .star-preview-mark .cover-rating{transform:scale(1.55)}
-.star-preview-footnote{margin:14px 0 0}
-@media(max-width:650px){.star-collection-modal{padding:15px}.star-preview-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}.star-preview-card{min-height:108px;padding:10px 5px}.star-preview-card>b{font-size:11px}.star-preview-card>small{font-size:9px}}
-
-
-.rating-nature-flower{position:absolute;right:-4px;top:-9px;color:#ffe8a4;font-size:9px;text-shadow:0 0 4px #f7b8e2}
-.rating-jewel{position:absolute;top:-8px;right:2px;color:#ffe6a2;font-size:9px;text-shadow:0 0 5px #e4a6ff}
-.rating-christmas-set{position:absolute;top:-9px;right:-5px;font-size:9px;letter-spacing:-3px;filter:drop-shadow(0 1px 2px #000)}
-.rating-theme-premium10{--star-fill:#f6d989;--star-edge:#b68b37;--star-glow:rgba(255,210,99,.65)}
-.rating-theme-premium10 .rating-star-svg path{fill:#f7d77d;stroke:#fff0bd;stroke-width:3}
-
+.star-preview-card{min-width:0;min-height:174px;display:flex;align-items:center;justify-content:center;padding:12px 7px;border:1px solid rgba(132,155,190,.17);border-radius:15px;background:radial-gradient(circle at 50% 15%,rgba(81,119,175,.14),transparent 68%),#111a29}
+.star-preview-mark{width:100%;display:flex;align-items:center;justify-content:center}
+@media(max-width:650px){.star-collection-modal{padding:14px}.star-preview-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.star-preview-card{min-height:155px;padding:8px 4px}}
 </style></body></html>
