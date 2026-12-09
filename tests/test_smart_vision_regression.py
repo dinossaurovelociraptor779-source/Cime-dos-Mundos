@@ -228,7 +228,7 @@ class SmartVisionRegressionTests(unittest.TestCase):
         self.assertIn("api('/api/anime/catalog-batch'", self.app)
         self.assertIn("platform=isNetflix?'netflix':'crunchyroll'", self.app)
         self.assertIn("isCatalogLookup?52000", self.app)
-        self.assertIn("maxQueries=isCatalog?10:9", self.app)
+        self.assertIn("maxQueries=isCrunchyroll?1:(isNetflix?10:9)", self.app)
         self.assertIn("crunchCueCount>=2", self.app)
         self.assertIn("netflixCueCount>=2", self.app)
         self.assertIn("season:seasonHint", self.app)
