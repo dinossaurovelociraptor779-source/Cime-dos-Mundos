@@ -1092,7 +1092,7 @@ async function deleteAllTitles(){
 async function deleteSelected(){const ids=[...selectedTitleIds].map(Number).filter(Number.isFinite);if(!ids.length)return;const chosen=ids.map(id=>titles.find(t=>Number(t.id)===id)).filter(Boolean);const dlg=document.createElement('dialog');dlg.innerHTML=`<div class="modal"><h2>🗑️ Confirmar exclusão</h2><p class="muted">Tem certeza que deseja apagar estes <b>${chosen.length}</b> título(s)? O progresso e histórico desses títulos também serão removidos.</p><div class="bulk-confirm-list">${chosen.map(x=>`<div class="bulk-confirm-item"><b>${esc(x.name)}</b><span class="muted"> · ${esc(x.category||'Título')}</span></div>`).join('')}</div><div class="actions"><button class="btn" id="bulkCancel">Cancelar</button><button class="btn danger" id="bulkConfirm">🗑️ Sim, apagar</button></div></div>`;document.body.appendChild(dlg);dlg.showModal();const close=()=>{try{dlg.close()}catch{}dlg.remove()};dlg.querySelector('#bulkCancel').onclick=close;dlg.querySelector('#bulkConfirm').onclick=async()=>{const btn=dlg.querySelector('#bulkConfirm');btn.disabled=true;btn.textContent='⏳ Apagando…';try{const r=await api('/api/titles/bulk-delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids})});selectedTitleIds.clear();close();await load();showToast(`✅ ${r.deleted||0} título(s) apagado(s).${r.missing?.length?` ${r.missing.length} não existiam mais.`:''}`)}catch(e){btn.disabled=false;btn.textContent='🗑️ Sim, apagar';showToast('❌ '+e.message)}};dlg.addEventListener('cancel',e=>{e.preventDefault();close()});}
 function ensureCimeRatingSprite(){
  if(window.__cimeRatingSpritePromise)return window.__cimeRatingSpritePromise;
- const paths=Array.from({length:8},(_,i)=>'/rating-stars-part-'+String(i).padStart(2,'0')+'.txt');
+ const paths=Array.from({length:4},(_,i)=>'/rating-stars-part-'+String(i).padStart(2,'0')+'.txt');
  window.__cimeRatingSpritePromise=Promise.all(paths.map(async path=>{
   const response=await fetch(path,{cache:'force-cache'});
   if(!response.ok)throw new Error('Falha ao carregar '+path+' ('+response.status+')');
@@ -4392,9 +4392,9 @@ document.getElementById('manualCoverRemove')?.addEventListener('click',()=>{
 </style><style id="cime-desktop-no-back-v1">@media(min-width:761px){header .nav #cimeBackButton{display:none!important}}
 /* Cime 5.0 — artes oficiais das notas 1.0 a 10.0 */
 .cime-rating-art{display:inline-block;flex:0 0 auto;vertical-align:middle;background-image:var(--cime-rating-sprite);background-repeat:no-repeat;background-size:500% 200%;background-color:transparent;mix-blend-mode:screen;pointer-events:none}
-.cime-rating-art.is-cover{position:absolute;left:8px;bottom:8px;z-index:5;width:64px;aspect-ratio:120/146}
-.cime-rating-art.is-home{position:absolute;left:5px;bottom:5px;z-index:5;width:46px;aspect-ratio:120/146}
-.cime-rating-art.is-inline{position:relative;width:34px;aspect-ratio:120/146;margin:0 3px}
+.cime-rating-art.is-cover{position:absolute;left:5px;bottom:5px;z-index:5;width:36px;aspect-ratio:120/146}
+.cime-rating-art.is-home{position:absolute;left:4px;bottom:4px;z-index:5;width:32px;aspect-ratio:120/146}
+.cime-rating-art.is-inline{position:relative;width:28px;aspect-ratio:120/146;margin:0 2px}
 .cime-rating-art.is-preview{position:relative;width:min(100%,120px);aspect-ratio:120/146}
 .star-collection-dialog{width:min(900px,calc(100vw - 24px));max-width:900px;max-height:88dvh;padding:0;border:1px solid rgba(130,160,220,.24);border-radius:22px;background:#0b101b;color:#edf3ff;box-shadow:0 25px 80px rgba(0,0,0,.55);overflow:auto}
 .star-collection-dialog::backdrop{background:rgba(0,4,12,.78);backdrop-filter:blur(7px)}
