@@ -1946,7 +1946,7 @@ try{
   const brandProbe=await cimeBrowserOcrSearch(f,message=>{
     $('ocrStatus').innerHTML='<div class="loading">🔎 '+esc(message)+'</div>';
   },{quickOnly:true,detectOnly:true});
-  if(brandProbe.isCatalog){
+  if(brandProbe.isCatalog && !title){
     isCatalogCapture=true;
     catalogScan=await cimeBrowserOcrSearch(f,message=>{
       $('ocrStatus').innerHTML='<div class="loading">🎌 '+esc(message)+'</div>';
