@@ -1116,7 +1116,7 @@ function ratingStarMarkup(value,item,variant='cover'){
  const col=(score-1)%5,row=Math.floor((score-1)/5);
  ensureCimeRatingSprite();
  const label='Nota '+n.toFixed(1)+' de 10';
- return '<span class="cime-rating-art is-'+variant+'" role="img" aria-label="'+esc(label)+'" title="'+esc(label)+'" style="background-position:'+(col*25)+'% '+(row*100)+'%"></span>';
+ return '<span class="cime-rating-art-wrap is-'+variant+'" role="img" aria-label="'+esc(label)+'" title="'+esc(label)+'"><span class="cime-rating-art" aria-hidden="true" style="background-position:'+(col*25)+'% '+(row*100)+'%"></span><span class="cime-rating-number" aria-hidden="true">'+n.toFixed(1)+'</span></span>';
 }
 function ratingCollectionPreviewHtml(){
  const cards=Array.from({length:10},(_,i)=>{
@@ -4387,11 +4387,14 @@ document.getElementById('manualCoverRemove')?.addEventListener('click',()=>{
 @media(max-width:700px){#detailsDlg .season-item{display:grid;grid-template-columns:minmax(0,1fr);gap:9px}#detailsDlg .season-item>button{width:100%;min-height:40px}#detailsDlg .season-status-select{width:100%;max-width:none}#detailsDlg .season-progress{max-width:none}}
 </style><style id="cime-desktop-no-back-v1">@media(min-width:761px){header .nav #cimeBackButton{display:none!important}}
 /* Cime 5.0 — artes oficiais das notas 1.0 a 10.0 */
-.cime-rating-art{display:inline-block;flex:0 0 auto;vertical-align:middle;background-image:var(--cime-rating-sprite);background-repeat:no-repeat;background-size:500% 200%;background-color:transparent;mix-blend-mode:normal;opacity:1;filter:brightness(1.22) contrast(1.42) saturate(1.3);pointer-events:none}
-.cime-rating-art.is-cover{position:absolute;left:5px;bottom:5px;z-index:5;width:36px;aspect-ratio:120/146}
-.cime-rating-art.is-home{position:absolute;left:4px;bottom:4px;z-index:5;width:32px;aspect-ratio:120/146}
-.cime-rating-art.is-inline{position:relative;width:28px;aspect-ratio:120/146;margin:0 2px}
-.cime-rating-art.is-preview{position:relative;width:min(100%,120px);aspect-ratio:120/146}
+.cime-rating-art-wrap{display:inline-block;position:relative;flex:0 0 auto;vertical-align:middle;pointer-events:none}
+.cime-rating-art{display:block;width:100%;height:100%;background-image:var(--cime-rating-sprite);background-repeat:no-repeat;background-size:500% 200%;background-color:transparent;mix-blend-mode:screen;filter:brightness(1.3) contrast(1.3) saturate(1.25)}
+.cime-rating-number{position:absolute;left:50%;bottom:1%;transform:translateX(-50%);z-index:2;color:#fff;font-size:clamp(12px,42%,24px);font-weight:1000;line-height:1;letter-spacing:-.7px;white-space:nowrap;-webkit-text-stroke:1px #101827;text-shadow:0 2px 0 #101827,1px 0 0 #101827,-1px 0 0 #101827,0 -1px 0 #101827,0 0 7px rgba(0,0,0,.9)}
+.cime-rating-art-wrap.is-cover{position:absolute;left:5px;bottom:5px;z-index:5;width:48px;height:58px}
+.cime-rating-art-wrap.is-home{position:absolute;left:4px;bottom:4px;z-index:5;width:42px;height:51px}
+.cime-rating-art-wrap.is-inline{position:relative;width:38px;height:46px;margin:0 2px}
+.cime-rating-art-wrap.is-preview{position:relative;width:min(100%,120px);height:auto;aspect-ratio:120/146}
+.cime-rating-art-wrap.is-preview .cime-rating-number{font-size:27px;-webkit-text-stroke:1.5px #101827;text-shadow:0 2px 0 #101827,1px 0 0 #101827,-1px 0 0 #101827,0 -1px 0 #101827,0 0 8px rgba(0,0,0,.95)}
 .star-collection-dialog{width:min(900px,calc(100vw - 24px));max-width:900px;max-height:88dvh;padding:0;border:1px solid rgba(130,160,220,.24);border-radius:22px;background:#0b101b;color:#edf3ff;box-shadow:0 25px 80px rgba(0,0,0,.55);overflow:auto}
 .star-collection-dialog::backdrop{background:rgba(0,4,12,.78);backdrop-filter:blur(7px)}
 .star-collection-modal{padding:22px}
