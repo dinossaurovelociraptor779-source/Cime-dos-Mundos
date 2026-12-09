@@ -306,5 +306,10 @@ class SmartVisionRegressionTests(unittest.TestCase):
         self.assertIn("'X-Recognition-Original-Name':f.name", self.app)
         self.assertIn("recognitionBlob=await compressRecognitionImage(f)", self.app)
 
+    def test_use_this_work_reads_the_local_smart_vision_result_store(self):
+        self.assertIn("const cimeUseStore=new Map();", self.app)
+        self.assertIn("const x=cimeUseStore.get(u.dataset.useKey);", self.app)
+        self.assertNotIn("window.cimeUseStore?.get(u.dataset.useKey)", self.app)
+
 if __name__ == "__main__":
     unittest.main()
