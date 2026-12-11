@@ -38,8 +38,14 @@ class PersistentStoreError(RuntimeError):
     http_status = 503
     code = "CIME_PERSISTENCE_UNAVAILABLE"
 
-    def __init__(self, message: str, diagnostic: dict | None = None):
+    def __init__(
+        self,
+        message: str,
+        diagnostic: dict | None = None,
+        code: str | None = None,
+    ):
         super().__init__(message)
+        self.code = code or type(self).code
         # Only safe, non-secret connection metadata is exposed by the health route.
         self.diagnostic = diagnostic
 
@@ -148,6 +154,8 @@ def _connection_error_category(exc: Exception) -> str:
     """Classify a database connection failure without exposing its DSN or password."""
     message = str(exc).lower()
     sqlstate = str(getattr(exc, "sqlstate", "") or getattr(exc, "pgcode", "") or "")
+    if "exceeded the quota" in message or ("quota" in message and "exceeded" in message):
+        return "quota_exceeded"
     if sqlstate == "28P01" or any(part in message for part in (
         "password authentication failed", "authentication failed", "invalid password",
         "no password supplied", "invalid authorization specification",
@@ -198,9 +206,16 @@ def _connect_dsn(psycopg, source: str, dsn: str, failures: list[dict[str, str]])
         conn.autocommit = True
         return conn
     except Exception as exc:
+        category = _connection_error_category(exc)
+        if category == "quota_exceeded":
+            raise PersistentStoreError(
+                "O banco permanente do Cime atingiu o limite de uso do Neon.",
+                diagnostic={"reason": "provider_quota_exceeded", "provider": "Neon"},
+                code="CIME_DATABASE_QUOTA_EXCEEDED",
+            ) from exc
         failures.append({
             "source": source,
-            "category": _connection_error_category(exc),
+            "category": category,
             "error_type": type(exc).__name__,
             "hint": _safe_connection_hint(exc),
         })
@@ -227,9 +242,16 @@ def _connect_dsn(psycopg, source: str, dsn: str, failures: list[dict[str, str]])
             conn.autocommit = True
             return conn
         except Exception as exc:
+            category = _connection_error_category(exc)
+            if category == "quota_exceeded":
+                raise PersistentStoreError(
+                    "O banco permanente do Cime atingiu o limite de uso do Neon.",
+                    diagnostic={"reason": "provider_quota_exceeded", "provider": "Neon"},
+                    code="CIME_DATABASE_QUOTA_EXCEEDED",
+                ) from exc
             failures.append({
                 "source": source + "_ipv4",
-                "category": _connection_error_category(exc),
+                "category": category,
                 "error_type": type(exc).__name__,
                 "hint": _safe_connection_hint(exc),
             })
@@ -288,9 +310,16 @@ def _connect():
                 conn.autocommit = True
                 return conn
             except Exception as exc:
+                category = _connection_error_category(exc)
+                if category == "quota_exceeded":
+                    raise PersistentStoreError(
+                        "O banco permanente do Cime atingiu o limite de uso do Neon.",
+                        diagnostic={"reason": "provider_quota_exceeded", "provider": "Neon"},
+                        code="CIME_DATABASE_QUOTA_EXCEEDED",
+                    ) from exc
                 failures.append({
                     "source": "PGHOST_UNPOOLED_ipv4",
-                    "category": _connection_error_category(exc),
+                    "category": category,
                     "error_type": type(exc).__name__,
                     "hint": _safe_connection_hint(exc),
                 })
