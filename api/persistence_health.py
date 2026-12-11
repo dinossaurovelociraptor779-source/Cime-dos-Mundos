@@ -37,6 +37,7 @@ class handler(BaseHTTPRequestHandler):
                 "snapshot_exists": False,
                 "error": str(exc),
                 "code": getattr(exc, "code", "CIME_PERSISTENCE_UNAVAILABLE"),
+                "diagnostic": getattr(exc, "diagnostic", None),
             }
             status = 503
         except Exception:
