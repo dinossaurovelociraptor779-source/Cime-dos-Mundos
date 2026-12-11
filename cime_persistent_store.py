@@ -127,18 +127,38 @@ class RequestStore:
         handler.end_headers = guarded_end_headers
 
 
+def _safe_connection_hint(exc: Exception) -> str:
+    """Return a short connection error hint with hosts, addresses and credentials removed."""
+    import re
+
+    hint = str(exc)
+    hint = re.sub(r"(?i)postgres(?:ql)?://[^\\s\\"'<>]+", "[connection-string]", hint)
+    hint = re.sub(
+        r"(?i)(password|passwd|user|username|host|dbname|database)\\s*=\\s*[^\\s,;]+",
+        r"\\1=[redacted]",
+        hint,
+    )
+    hint = re.sub(r'"[^"]+"', '"[redacted]"', hint)
+    hint = re.sub(r"\\b(?:[0-9]{1,3}\\.){3}[0-9]{1,3}\\b", "[ip]", hint)
+    hint = re.sub(r"(?i)\\b[a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.neon\\.tech\\b", "[neon-host]", hint)
+    return hint[:220]
+
+
 def _connection_error_category(exc: Exception) -> str:
     """Classify a database connection failure without exposing its DSN or password."""
     message = str(exc).lower()
     sqlstate = str(getattr(exc, "sqlstate", "") or getattr(exc, "pgcode", "") or "")
-    if sqlstate == "28P01" or "password authentication failed" in message or "role " in message and "does not exist" in message:
+    if sqlstate == "28P01" or any(part in message for part in (
+        "password authentication failed", "authentication failed", "invalid password",
+        "no password supplied", "invalid authorization specification",
+    )) or ("role " in message and "does not exist" in message):
         return "authentication"
     if any(part in message for part in (
         "could not translate host name", "name or service not known",
         "temporary failure in name resolution", "nodename nor servname",
     )):
         return "dns"
-    if "timeout" in message or "timed out" in message:
+    if "timeout" in message or "timed out" in message or "timeout expired" in message:
         return "timeout"
     if "connection refused" in message:
         return "connection_refused"
@@ -148,7 +168,7 @@ def _connection_error_category(exc: Exception) -> str:
         return "network"
     if sqlstate:
         return "postgres_error"
-    return type(exc).__name__
+    return "operational_error"
 
 
 def _connect():
@@ -186,6 +206,7 @@ def _connect():
                 "source": name,
                 "category": _connection_error_category(exc),
                 "error_type": type(exc).__name__,
+                "hint": _safe_connection_hint(exc),
             })
 
     # Neon also supplies the individual PG* settings. Try the unpooled host
