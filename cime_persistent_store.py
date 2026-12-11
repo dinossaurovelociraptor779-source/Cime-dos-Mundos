@@ -32,6 +32,7 @@ MAX_SNAPSHOT_BYTES = 128 * 1024 * 1024
 MAX_UNPACKED_BYTES = 512 * 1024 * 1024
 _LOCAL_LOCK = threading.RLock()
 _LOADED_VERSION: int | None = None
+_DATA_DIR_HYDRATED = False
 
 
 class PersistentStoreError(RuntimeError):
@@ -72,7 +73,7 @@ class RequestStore:
         self.aborted = False
 
     def save(self) -> int:
-        global _LOADED_VERSION
+        global _LOADED_VERSION, _DATA_DIR_HYDRATED
         if self.saved or not self.write:
             return int(_LOADED_VERSION or 0)
         payload = _pack_data_dir()
@@ -96,6 +97,7 @@ class RequestStore:
         row = self.cursor.fetchone()
         version = int(row[0]) if row else int(_LOADED_VERSION or 0) + 1
         _LOADED_VERSION = version
+        _DATA_DIR_HYDRATED = True
         self.version = version
         self.snapshot_exists = True
         self.saved = True
@@ -412,7 +414,7 @@ def _pack_data_dir() -> bytes:
 @contextlib.contextmanager
 def request_context(write: bool = False) -> Iterator[RequestStore | None]:
     """Acquire the cross-instance lock and hydrate the local SQLite directory."""
-    global _LOADED_VERSION
+    global _LOADED_VERSION, _DATA_DIR_HYDRATED
     if str(os.getenv("CIME_DEPLOYMENT", "")).lower() != "vercel":
         yield None
         return
@@ -427,16 +429,34 @@ def request_context(write: bool = False) -> Iterator[RequestStore | None]:
                 cursor.execute("SELECT pg_advisory_lock(%s)", (LOCK_KEY,))
                 locked = True
                 cursor.execute(TABLE_SQL)
+                # Read the small version field first. The snapshot can contain
+                # the entire user library and media, so downloading its BYTEA on
+                # every request wastes Neon network-transfer quota.
                 cursor.execute(
-                    "SELECT version, payload FROM public.cime_runtime_snapshot WHERE singleton = 1"
+                    "SELECT version FROM public.cime_runtime_snapshot WHERE singleton = 1"
                 )
                 row = cursor.fetchone()
                 if row:
                     remote_version = int(row[0])
-                    if _LOADED_VERSION != remote_version:
-                        _restore_data_dir(bytes(row[1]))
-                    _LOADED_VERSION = remote_version
                     exists = True
+                    # Rehydrate only on a cold instance or after another request
+                    # has committed a newer snapshot.
+                    if (
+                        _LOADED_VERSION != remote_version
+                        or not _DATA_DIR_HYDRATED
+                        or not DATA_DIR.exists()
+                    ):
+                        cursor.execute(
+                            "SELECT payload FROM public.cime_runtime_snapshot WHERE singleton = 1"
+                        )
+                        payload_row = cursor.fetchone()
+                        if payload_row is None:
+                            raise PersistentStoreError(
+                                "O snapshot permanente do Cime mudou durante a leitura."
+                            )
+                        _restore_data_dir(bytes(payload_row[0]))
+                        _DATA_DIR_HYDRATED = True
+                    _LOADED_VERSION = remote_version
                 else:
                     _LOADED_VERSION = 0
                     remote_version = 0
