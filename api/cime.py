@@ -137,9 +137,16 @@ class handler(BaseHTTPRequestHandler):
                     self.end_headers()
                     self.wfile.write(raw)
         except PersistentStoreError as exc:
+            quota_exceeded = getattr(exc, "code", "") == "CIME_DATABASE_QUOTA_EXCEEDED"
+            error_message = (
+                "O banco permanente do Cime atingiu o limite de uso do Neon. "
+                "Nenhum dado foi apagado; o acesso será restabelecido quando a cota for liberada."
+                if quota_exceeded
+                else "O armazenamento permanente do Cime está indisponível. A alteração não foi confirmada."
+            )
             raw=json.dumps({
                 "ok":False,
-                "error":"O armazenamento permanente do Cime está indisponível. A alteração não foi confirmada.",
+                "error":error_message,
                 "code":getattr(exc,"code","CIME_PERSISTENCE_UNAVAILABLE")
             },ensure_ascii=False,separators=(",",":")).encode("utf-8")
             self.send_response(503)
