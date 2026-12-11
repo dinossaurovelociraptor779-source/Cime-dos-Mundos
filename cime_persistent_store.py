@@ -141,7 +141,7 @@ def _safe_connection_hint(exc: Exception) -> str:
     hint = re.sub(r'"[^"]+"', '"[redacted]"', hint)
     hint = re.sub(r'\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b', '[ip]', hint)
     hint = re.sub(r'(?i)\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.neon\.tech\b', '[neon-host]', hint)
-    return hint[:220]
+    return hint[:600]
 
 
 def _connection_error_category(exc: Exception) -> str:
@@ -158,6 +158,8 @@ def _connection_error_category(exc: Exception) -> str:
         "temporary failure in name resolution", "nodename nor servname",
     )):
         return "dns"
+    if "cannot assign requested address" in message:
+        return "network_address"
     if "timeout" in message or "timed out" in message or "timeout expired" in message:
         return "timeout"
     if "connection refused" in message:
@@ -170,70 +172,128 @@ def _connection_error_category(exc: Exception) -> str:
         return "postgres_error"
     return "operational_error"
 
+
+def _resolve_ipv4(host: str, port: int) -> list[str]:
+    """Resolve IPv4 targets for platforms whose socket stack cannot use IPv6."""
+    import socket
+
+    try:
+        answers = socket.getaddrinfo(host, port, family=socket.AF_INET, type=socket.SOCK_STREAM)
+        return list(dict.fromkeys(
+            str(answer[4][0]) for answer in answers if answer and answer[4]
+        ))
+    except Exception:
+        return []
+
+
+def _connect_dsn(psycopg, source: str, dsn: str, failures: list[dict[str, str]]):
+    """Try the provider DSN normally, then pin the socket to resolved IPv4 addresses."""
+    from urllib.parse import urlsplit
+
+    options = {"connect_timeout": 8, "application_name": "cime-dos-mundos-5.0"}
+    if "sslmode=" not in dsn.lower():
+        options["sslmode"] = "require"
+    try:
+        conn = psycopg.connect(dsn, **options)
+        conn.autocommit = True
+        return conn
+    except Exception as exc:
+        failures.append({
+            "source": source,
+            "category": _connection_error_category(exc),
+            "error_type": type(exc).__name__,
+            "hint": _safe_connection_hint(exc),
+        })
+
+    try:
+        parsed = urlsplit(dsn)
+        host = parsed.hostname or ""
+        port = int(parsed.port or 5432)
+    except Exception:
+        host, port = "", 5432
+    addresses = _resolve_ipv4(host, port) if host else []
+    if not addresses:
+        failures.append({
+            "source": source + "_ipv4",
+            "category": "no_ipv4_address",
+            "error_type": "AddressResolutionError",
+            "hint": "Nenhum endereço IPv4 foi retornado para o host do banco.",
+        })
+        return None
+
+    for address in addresses:
+        try:
+            conn = psycopg.connect(dsn, hostaddr=address, **options)
+            conn.autocommit = True
+            return conn
+        except Exception as exc:
+            failures.append({
+                "source": source + "_ipv4",
+                "category": _connection_error_category(exc),
+                "error_type": type(exc).__name__,
+                "hint": _safe_connection_hint(exc),
+            })
+    return None
+
+
 def _connect():
     try:
         import psycopg
     except Exception as exc:
         raise PersistentStoreError("O driver PostgreSQL não foi instalado no backend.") from exc
 
-    application_name = "cime-dos-mundos-5.0"
     failures: list[dict[str, str]] = []
     connection_targets: list[tuple[str, str]] = []
 
-    # Prefer direct (non-pooled) Neon endpoints. The persistence layer holds a
-    # PostgreSQL session advisory lock for the entire request, so transaction-
-    # pooled URLs are not safe as the primary connection.
+    # Prefer direct (non-pooled) Neon endpoints because the store holds a
+    # PostgreSQL session advisory lock for the whole request.
     for name in ("POSTGRES_URL_NON_POOLING", "DATABASE_URL_UNPOOLED"):
         value = str(os.getenv(name, "")).strip()
         if value and all(value != existing for _, existing in connection_targets):
             connection_targets.append((name, value))
 
     for name, dsn in connection_targets:
-        try:
-            options = {
-                "connect_timeout": 10,
-                "application_name": application_name,
-            }
-            # Honor the SSL mode embedded in the provider's URL when present.
-            if "sslmode=" not in dsn.lower():
-                options["sslmode"] = "require"
-            conn = psycopg.connect(dsn, **options)
-            conn.autocommit = True
+        conn = _connect_dsn(psycopg, name, dsn, failures)
+        if conn is not None:
             return conn
-        except Exception as exc:
-            failures.append({
-                "source": name,
-                "category": _connection_error_category(exc),
-                "error_type": type(exc).__name__,
-                "hint": _safe_connection_hint(exc),
-            })
 
-    # Neon also supplies the individual PG* settings. Try the unpooled host
-    # separately in case one of the generated URLs is stale or malformed.
+    # Neon also provides individual PG* settings. Use only its unpooled host.
     host = str(os.getenv("PGHOST_UNPOOLED", "")).strip()
     user = str(os.getenv("PGUSER") or os.getenv("POSTGRES_USER") or "").strip()
     password = str(os.getenv("PGPASSWORD") or os.getenv("POSTGRES_PASSWORD") or "")
     database = str(os.getenv("PGDATABASE") or os.getenv("POSTGRES_DATABASE") or "").strip()
     if host and user and password and database:
-        try:
-            conn = psycopg.connect(
-                host=host,
-                user=user,
-                password=password,
-                dbname=database,
-                port=int(os.getenv("PGPORT", "5432")),
-                sslmode="require",
-                connect_timeout=10,
-                application_name=application_name,
-            )
-            conn.autocommit = True
-            return conn
-        except Exception as exc:
+        port = int(os.getenv("PGPORT", "5432"))
+        addresses = _resolve_ipv4(host, port)
+        if not addresses:
             failures.append({
                 "source": "PGHOST_UNPOOLED",
-                "category": _connection_error_category(exc),
-                "error_type": type(exc).__name__,
+                "category": "no_ipv4_address",
+                "error_type": "AddressResolutionError",
+                "hint": "Nenhum endereço IPv4 foi retornado para o host do banco.",
             })
+        for address in addresses:
+            try:
+                conn = psycopg.connect(
+                    host=host,
+                    hostaddr=address,
+                    user=user,
+                    password=password,
+                    dbname=database,
+                    port=port,
+                    sslmode="require",
+                    connect_timeout=8,
+                    application_name="cime-dos-mundos-5.0",
+                )
+                conn.autocommit = True
+                return conn
+            except Exception as exc:
+                failures.append({
+                    "source": "PGHOST_UNPOOLED_ipv4",
+                    "category": _connection_error_category(exc),
+                    "error_type": type(exc).__name__,
+                    "hint": _safe_connection_hint(exc),
+                })
 
     if not connection_targets and not (host and user and password and database):
         raise PersistentStoreError(
@@ -245,7 +305,6 @@ def _connect():
         "Não foi possível conectar ao banco permanente do Cime.",
         diagnostic={"reason": "connection_failed", "attempts": failures},
     )
-
 
 def _clear_data_dir() -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
