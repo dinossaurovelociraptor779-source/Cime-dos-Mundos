@@ -126,10 +126,17 @@ class handler(BaseHTTPRequestHandler):
                 gateway = _load_gateway()
                 return getattr(gateway, method)(self)
         except PersistentStoreError as exc:
+            quota_exceeded = getattr(exc, "code", "") == "CIME_DATABASE_QUOTA_EXCEEDED"
+            error_message = (
+                "O banco permanente do Cime atingiu o limite de uso do Neon. "
+                "Nenhum dado foi apagado; o acesso será restabelecido quando a cota for liberada."
+                if quota_exceeded
+                else "Não foi possível acessar ou salvar os dados permanentes do Cime."
+            )
             raw = json.dumps({
                 "ok": False,
                 "version": "5.0",
-                "error": "Não foi possível acessar ou salvar os dados permanentes do Cime.",
+                "error": error_message,
                 "code": getattr(exc, "code", "CIME_PERSISTENCE_UNAVAILABLE"),
             }, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
             try:
