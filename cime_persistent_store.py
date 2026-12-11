@@ -38,6 +38,11 @@ class PersistentStoreError(RuntimeError):
     http_status = 503
     code = "CIME_PERSISTENCE_UNAVAILABLE"
 
+    def __init__(self, message: str, diagnostic: dict | None = None):
+        super().__init__(message)
+        # Only safe, non-secret connection metadata is exposed by the health route.
+        self.diagnostic = diagnostic
+
 
 class _DiscardWriter:
     def write(self, value):
@@ -122,17 +127,28 @@ class RequestStore:
         handler.end_headers = guarded_end_headers
 
 
-def _database_url() -> str:
-    for name in (
-        "POSTGRES_URL_NON_POOLING",
-        "DATABASE_URL_UNPOOLED",
-        "POSTGRES_URL",
-        "DATABASE_URL",
-    ):
-        value = str(os.getenv(name, "")).strip()
-        if value:
-            return value
-    raise PersistentStoreError("A conexão PostgreSQL do Cime não está configurada.")
+def _connection_error_category(exc: Exception) -> str:
+    """Classify a database connection failure without exposing its DSN or password."""
+    message = str(exc).lower()
+    sqlstate = str(getattr(exc, "sqlstate", "") or getattr(exc, "pgcode", "") or "")
+    if sqlstate == "28P01" or "password authentication failed" in message or "role " in message and "does not exist" in message:
+        return "authentication"
+    if any(part in message for part in (
+        "could not translate host name", "name or service not known",
+        "temporary failure in name resolution", "nodename nor servname",
+    )):
+        return "dns"
+    if "timeout" in message or "timed out" in message:
+        return "timeout"
+    if "connection refused" in message:
+        return "connection_refused"
+    if "ssl" in message or "certificate" in message or "tls" in message:
+        return "tls"
+    if "network is unreachable" in message or "no route to host" in message:
+        return "network"
+    if sqlstate:
+        return "postgres_error"
+    return type(exc).__name__
 
 
 def _connect():
@@ -140,17 +156,75 @@ def _connect():
         import psycopg
     except Exception as exc:
         raise PersistentStoreError("O driver PostgreSQL não foi instalado no backend.") from exc
-    try:
-        conn = psycopg.connect(
-            _database_url(),
-            connect_timeout=8,
-            sslmode="require",
-            application_name="cime-dos-mundos-5.0",
+
+    application_name = "cime-dos-mundos-5.0"
+    failures: list[dict[str, str]] = []
+    connection_targets: list[tuple[str, str]] = []
+
+    # Prefer direct (non-pooled) Neon endpoints. The persistence layer holds a
+    # PostgreSQL session advisory lock for the entire request, so transaction-
+    # pooled URLs are not safe as the primary connection.
+    for name in ("POSTGRES_URL_NON_POOLING", "DATABASE_URL_UNPOOLED"):
+        value = str(os.getenv(name, "")).strip()
+        if value and all(value != existing for _, existing in connection_targets):
+            connection_targets.append((name, value))
+
+    for name, dsn in connection_targets:
+        try:
+            options = {
+                "connect_timeout": 10,
+                "application_name": application_name,
+            }
+            # Honor the SSL mode embedded in the provider's URL when present.
+            if "sslmode=" not in dsn.lower():
+                options["sslmode"] = "require"
+            conn = psycopg.connect(dsn, **options)
+            conn.autocommit = True
+            return conn
+        except Exception as exc:
+            failures.append({
+                "source": name,
+                "category": _connection_error_category(exc),
+                "error_type": type(exc).__name__,
+            })
+
+    # Neon also supplies the individual PG* settings. Try the unpooled host
+    # separately in case one of the generated URLs is stale or malformed.
+    host = str(os.getenv("PGHOST_UNPOOLED", "")).strip()
+    user = str(os.getenv("PGUSER") or os.getenv("POSTGRES_USER") or "").strip()
+    password = str(os.getenv("PGPASSWORD") or os.getenv("POSTGRES_PASSWORD") or "")
+    database = str(os.getenv("PGDATABASE") or os.getenv("POSTGRES_DATABASE") or "").strip()
+    if host and user and password and database:
+        try:
+            conn = psycopg.connect(
+                host=host,
+                user=user,
+                password=password,
+                dbname=database,
+                port=int(os.getenv("PGPORT", "5432")),
+                sslmode="require",
+                connect_timeout=10,
+                application_name=application_name,
+            )
+            conn.autocommit = True
+            return conn
+        except Exception as exc:
+            failures.append({
+                "source": "PGHOST_UNPOOLED",
+                "category": _connection_error_category(exc),
+                "error_type": type(exc).__name__,
+            })
+
+    if not connection_targets and not (host and user and password and database):
+        raise PersistentStoreError(
+            "A conexão PostgreSQL do Cime não está configurada.",
+            diagnostic={"reason": "missing_database_configuration"},
         )
-        conn.autocommit = True
-        return conn
-    except Exception as exc:
-        raise PersistentStoreError("Não foi possível conectar ao banco permanente do Cime.") from exc
+
+    raise PersistentStoreError(
+        "Não foi possível conectar ao banco permanente do Cime.",
+        diagnostic={"reason": "connection_failed", "attempts": failures},
+    )
 
 
 def _clear_data_dir() -> None:
