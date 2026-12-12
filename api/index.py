@@ -34,6 +34,14 @@ _GATEWAY = None
 _IMPORT_ERROR = None
 _BOOT_DONE = False
 
+# These routes only deliver public interface assets. They must remain available
+# even when the external persistent database is suspended by a provider quota.
+_STATIC_GET_PATHS = frozenset({
+    "/", "/index.html", "/login", "/cadastro", "/register",
+    "/app", "/app.html", "/manifest.json", "/service-worker.js",
+    "/icon-192.png", "/icon-512.png",
+})
+
 
 def _load_gateway():
     global _GATEWAY, _IMPORT_ERROR, _BOOT_DONE
@@ -120,6 +128,10 @@ class handler(BaseHTTPRequestHandler):
         )
 
         try:
+            if method == "do_GET" and path in _STATIC_GET_PATHS:
+                gateway = _load_gateway()
+                return gateway.do_GET(self)
+
             with request_context(write=write) as store:
                 if store is not None:
                     store.attach_response(self)
