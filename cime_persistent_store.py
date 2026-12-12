@@ -66,7 +66,7 @@ def _data_dir_fingerprint() -> tuple[tuple[str, int, int, int, int], ...]:
     """Return a cheap signature of persisted files without reading their contents."""
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     signature = []
-    ignored_suffixes = (".db-journal",)
+    ignored_suffixes = (".db-journal", ".db-shm")
     for path in sorted(DATA_DIR.rglob("*")):
         if not path.is_file() or path.is_symlink():
             continue
