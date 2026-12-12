@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cime5-shell-v71-transparent-large-rating-numbers';;
+const CACHE_NAME = 'cime5-shell-v72-transparent-poster-rating-art';;
 const IMAGE_CACHE = 'cime5-images-v1';
 const REQUIRED_SHELL = ['/', '/index.html', '/app.html', '/manifest.json'];
 const OPTIONAL_SHELL = ['/cime-logo.svg', '/rating-stars-part-00.txt', '/rating-stars-part-01.txt', '/rating-stars-part-02.txt', '/rating-stars-part-03.txt'];
