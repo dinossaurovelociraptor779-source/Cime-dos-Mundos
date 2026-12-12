@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cime5-shell-v73-readable-rating-numbers';;
+const CACHE_NAME = 'cime5-shell-v74-rating-digits-overlay';;
 const IMAGE_CACHE = 'cime5-images-v1';
 const REQUIRED_SHELL = ['/', '/index.html', '/app.html', '/manifest.json'];
 const OPTIONAL_SHELL = ['/cime-logo.svg', '/rating-stars-part-00.txt', '/rating-stars-part-01.txt', '/rating-stars-part-02.txt', '/rating-stars-part-03.txt'];
