@@ -9,24 +9,26 @@ os.environ["CIME_DEPLOYMENT"] = "vercel"
 class handler(BaseHTTPRequestHandler):
     def do_GET(self):
         try:
-            from cime_persistent_store import request_context, PersistentStoreError
+            from cime_persistent_store import check_persistence_status, PersistentStoreError
 
-            with request_context(write=False) as store:
-                payload = {
-                    "ok": bool(store is not None),
-                    "version": "5.0",
-                    "storage": "Neon PostgreSQL" if store is not None else "local",
-                    "persistent": bool(store is not None),
-                    "database_connected": bool(store is not None),
-                    "snapshot_exists": bool(store.snapshot_exists) if store is not None else False,
-                    "snapshot_version": int(store.version) if store is not None else 0,
-                    "message": (
-                        "Conexão com o banco permanente confirmada."
-                        if store is not None
-                        else "O armazenamento permanente não está ativo."
-                    ),
-                }
-                status = 200 if store is not None else 503
+            state = check_persistence_status()
+            connected = bool(state.get("database_connected"))
+            snapshot_exists = bool(state.get("snapshot_exists"))
+            payload = {
+                "ok": connected,
+                "version": "5.0",
+                "storage": "Neon PostgreSQL",
+                "persistent": connected,
+                "database_connected": connected,
+                "snapshot_exists": snapshot_exists,
+                "snapshot_version": int(state.get("snapshot_version") or 0),
+                "message": (
+                    "Conexão com o banco permanente confirmada."
+                    if connected
+                    else "O armazenamento permanente não está ativo."
+                ),
+            }
+            status = 200 if connected else 503
         except PersistentStoreError as exc:
             payload = {
                 "ok": False,
