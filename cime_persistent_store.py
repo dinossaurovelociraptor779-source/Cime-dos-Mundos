@@ -444,6 +444,49 @@ def _pack_data_dir() -> bytes:
         raise PersistentStoreError("Não foi possível compactar os dados do Cime.") from exc
 
 
+def check_persistence_status() -> dict:
+    """Check Neon connectivity and snapshot metadata without downloading the snapshot."""
+    conn = _connect()
+    cursor = conn.cursor()
+    try:
+        try:
+            cursor.execute(
+                "SELECT version FROM public.cime_runtime_snapshot WHERE singleton = 1"
+            )
+            row = cursor.fetchone()
+            return {
+                "database_connected": True,
+                "snapshot_exists": row is not None,
+                "snapshot_version": int(row[0]) if row else 0,
+            }
+        except Exception as exc:
+            sqlstate = str(
+                getattr(exc, "sqlstate", "") or getattr(exc, "pgcode", "") or ""
+            )
+            if sqlstate == "42P01":
+                return {
+                    "database_connected": True,
+                    "snapshot_exists": False,
+                    "snapshot_version": 0,
+                }
+            raise PersistentStoreError(
+                "Não foi possível consultar o estado do snapshot permanente do Cime.",
+                diagnostic={
+                    "reason": "snapshot_metadata_query_failed",
+                    "error_type": type(exc).__name__,
+                },
+            ) from exc
+    finally:
+        try:
+            cursor.close()
+        except Exception:
+            pass
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
 @contextlib.contextmanager
 def request_context(write: bool = False) -> Iterator[RequestStore | None]:
     """Acquire the cross-instance lock and hydrate the local SQLite directory."""
