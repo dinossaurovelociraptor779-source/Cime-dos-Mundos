@@ -62,6 +62,31 @@ class _DiscardWriter:
         return None
 
 
+def _data_dir_fingerprint() -> tuple[tuple[str, int, int, int, int], ...]:
+    """Return a cheap signature of persisted files without reading their contents."""
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    signature = []
+    ignored_suffixes = (".db-journal",)
+    for path in sorted(DATA_DIR.rglob("*")):
+        if not path.is_file() or path.is_symlink():
+            continue
+        if path.name.endswith(ignored_suffixes):
+            continue
+        try:
+            stat = path.stat()
+        except FileNotFoundError:
+            # A SQLite WAL/checkpoint may replace a file while it is inspected.
+            continue
+        signature.append((
+            path.relative_to(DATA_DIR).as_posix(),
+            int(stat.st_size),
+            int(stat.st_mtime_ns),
+            int(stat.st_ctime_ns),
+            int(stat.st_ino),
+        ))
+    return tuple(signature)
+
+
 class RequestStore:
     def __init__(self, conn, cursor, write: bool, version: int, snapshot_exists: bool):
         self.conn = conn
@@ -71,11 +96,18 @@ class RequestStore:
         self.snapshot_exists = bool(snapshot_exists)
         self.saved = False
         self.aborted = False
+        # Capture after restoring the shared snapshot and before the request runs.
+        self.initial_fingerprint = _data_dir_fingerprint()
 
     def save(self) -> int:
         global _LOADED_VERSION, _DATA_DIR_HYDRATED
         if self.saved or not self.write:
             return int(_LOADED_VERSION or 0)
+        # Many API requests use POST but only read data. Avoid re-compressing and
+        # re-uploading the full library/media snapshot unless files really changed.
+        if self.snapshot_exists and _data_dir_fingerprint() == self.initial_fingerprint:
+            self.saved = True
+            return self.version
         payload = _pack_data_dir()
         if len(payload) > MAX_SNAPSHOT_BYTES:
             raise PersistentStoreError(
@@ -101,6 +133,7 @@ class RequestStore:
         self.version = version
         self.snapshot_exists = True
         self.saved = True
+        self.initial_fingerprint = _data_dir_fingerprint()
         return version
 
     def attach_response(self, handler) -> None:
