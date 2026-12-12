@@ -99,6 +99,9 @@ class handler(BaseHTTPRequestHandler):
         self._restore_route()
         path = urlparse(self.path).path.rstrip("/") or "/"
         write_request = _is_write_request(method, path)
+        if method == "do_GET" and path == "/api/persistence/health":
+            from api.persistence_health import handler as PersistenceHandler
+            return PersistenceHandler.do_GET(self)
         try:
             from cime_persistent_store import request_context, PersistentStoreError
             with request_context(write=write_request) as store:
