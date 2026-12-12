@@ -161,22 +161,20 @@ body[data-theme="light"] .c5gi,body[data-theme="light"] .c5gt{background:#fff;co
 /* 5.0 mobile/performance polish */
 html,body{overscroll-behavior-x:none}.card,.discover-result,.feature,.action-help{content-visibility:auto;contain-intrinsic-size:180px}.grid img,.discover-cover img,.cover img{content-visibility:auto}.btn,.bulk-btn,.c5gb,.nav button,.tab{touch-action:manipulation;-webkit-tap-highlight-color:transparent}@media(max-width:760px){.topbar{position:sticky;top:0;z-index:1200}.nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.nav .btn{min-height:44px}.grid{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px!important}.card{min-width:0}.toolbar.compact-toolbar{position:sticky;top:55px;z-index:900;backdrop-filter:blur(12px)}.c5gm{max-height:88vh;padding:12px}.c5gb{min-height:44px}}@media(max-width:420px){.grid{grid-template-columns:1fr 1fr!important}.nav .btn{font-size:11px;padding:9px 8px}}
 .c5chat-tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 2px}.c5anime-share-box{border:1px solid var(--line,#d9dce5);border-radius:14px;padding:12px;margin:6px 0 10px;background:var(--panel,#fff)}.c5anime-share-box[hidden]{display:none}.c5anime-share-fields{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}.c5anime-share-fields>.c5gi{flex:1;min-width:180px}.c5anime-rating{display:flex;align-items:center;gap:6px;font-size:13px}.c5anime-rating .c5gi{width:auto;min-width:88px}.c5anime-chat-card{min-width:190px;max-width:360px;border:1px solid rgba(120,120,150,.24);border-radius:12px;padding:11px;background:linear-gradient(135deg,rgba(100,90,190,.10),rgba(50,150,180,.08));display:grid;gap:6px}.c5anime-chat-kicker{font-size:10px;letter-spacing:.08em;font-weight:800;opacity:.7}.c5anime-chat-rating{font-weight:750}.c5anime-chat-card .c5chat-text{white-space:pre-wrap;overflow-wrap:anywhere}.c5anime-share-box textarea{width:100%;box-sizing:border-box}
-/* Cime 5.0 — correção de legibilidade das notas nas capas */
-.cime-rating-art-wrap.is-cover{
- width:62px!important;height:76px!important;left:5px!important;bottom:5px!important;
- background:transparent!important;box-shadow:none!important;border:0!important;
-}
-.cime-rating-art-wrap.is-home{
- width:54px!important;height:66px!important;left:4px!important;bottom:4px!important;
- background:transparent!important;box-shadow:none!important;border:0!important;
-}
+/* Cime 5.0 — números de nota realmente legíveis nas capas */
+.cime-rating-art-wrap.is-cover{width:48px!important;height:58px!important;left:5px!important;bottom:5px!important;background:transparent!important;box-shadow:none!important;border:0!important;overflow:visible!important}
+.cime-rating-art-wrap.is-home{width:42px!important;height:51px!important;left:4px!important;bottom:4px!important;background:transparent!important;box-shadow:none!important;border:0!important;overflow:visible!important}
 .cime-rating-art-wrap.is-cover .cime-rating-number,
 .cime-rating-art-wrap.is-home .cime-rating-number{
- font-size:16px!important;font-weight:1000!important;line-height:1!important;
- letter-spacing:-.35px!important;color:#fff!important;
- -webkit-text-stroke:1.35px #080d17!important;
- text-shadow:0 2px 2px #080d17,1px 0 1px #080d17,-1px 0 1px #080d17,0 -1px 1px #080d17,0 0 5px rgba(0,0,0,.95)!important;
- bottom:1%!important;
+ position:absolute!important;left:50%!important;bottom:0!important;top:auto!important;
+ transform:translateX(-50%)!important;z-index:30!important;display:block!important;
+ width:max-content!important;height:auto!important;padding:0!important;margin:0!important;
+ font-family:Arial,Helvetica,sans-serif!important;font-size:21px!important;
+ font-weight:1000!important;line-height:1!important;letter-spacing:-.6px!important;
+ color:#fff!important;background:transparent!important;border:0!important;border-radius:0!important;
+ -webkit-text-fill-color:#fff!important;-webkit-text-stroke:1.8px #050914!important;
+ text-shadow:0 2px 0 #050914,2px 0 0 #050914,-2px 0 0 #050914,0 -2px 0 #050914,0 0 5px #050914!important;
+ opacity:1!important;visibility:visible!important;
 }
 
 </style>
