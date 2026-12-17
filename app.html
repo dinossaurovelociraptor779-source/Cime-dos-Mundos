@@ -611,21 +611,51 @@ async function c5me(){try{const d=window.cimeSessionUser;if(d){document.getEleme
   const originalFetch=window.fetch.bind(window);
   const apiUrlEarly=url=>String(url||'');
   const authHeaders=()=>{const h=new Headers();const t=localStorage.getItem('cime5Token');if(t)h.set('Authorization','Bearer '+t);return h};
+  window.__cimeSetSafeMode=function(reason='network'){
+    window.__cimeSafeMode={active:true,reason:String(reason||'network')};
+  };
+  window.__cimeClearSafeMode=function(){
+    window.__cimeSafeMode={active:false,reason:''};
+  };
   window.fetch=async function(input,init={}){
+    const method=String(init.method||input?.method||'GET').toUpperCase();
+    if(!['GET','HEAD','OPTIONS'].includes(method)){
+      const blocked=!navigator.onLine||window.__cimeSafeMode?.active;
+      if(blocked){
+        const reason=window.__cimeSafeMode?.reason||'network';
+        throw new Error(reason==='neon_quota'||reason==='persistence'
+          ?'Modo offline seguro: o armazenamento permanente está indisponível. A biblioteca está em somente leitura; esta alteração não foi salva nem será enviada depois.'
+          :'Modo offline seguro: sem conexão. A biblioteca está em somente leitura; esta alteração não foi salva nem será enviada depois.');
+      }
+    }
     const headers=new Headers(init.headers||{});
     const t=localStorage.getItem('cime5Token');
     if(t && !headers.has('Authorization'))headers.set('Authorization','Bearer '+t);
     // A 401 from a feature request must be handled by that feature, not
     // interpreted as proof that the whole user session expired.
     // Only the initial bootstrap may redirect to the login screen.
-    return originalFetch(input,{...init,headers});
+    const response=await originalFetch(input,{...init,headers});
+    if(response.status===503){
+      const failure=await response.clone().json().catch(()=>({}));
+      if(['CIME_DATABASE_QUOTA_EXCEEDED','CIME_PERSISTENCE_UNAVAILABLE'].includes(String(failure.code||''))){
+        window.__cimeSetSafeMode(failure.code==='CIME_DATABASE_QUOTA_EXCEEDED'?'neon_quota':'persistence');
+      }
+    }
+    return response;
   };
   try{
     const startupToken=localStorage.getItem('cime5Token')||'';
     const bootstrapUrl=startupToken?('/api/bootstrap?token='+encodeURIComponent(startupToken)):'/api/bootstrap';
     const r=await originalFetch(apiUrlEarly(bootstrapUrl),{headers:authHeaders(),cache:'no-store',credentials:'same-origin'});
     if(r.status===401){const gs=q.get('group_share'),iv=q.get('invite');if(gs)localStorage.setItem('cime5GroupShare',gs);if(iv)localStorage.setItem('cime5PendingInvite',iv);localStorage.removeItem('cime5Token');location.href='/';return;}
-    if(!r.ok)throw new Error('Bootstrap HTTP '+r.status);
+    if(!r.ok){
+      const failure=await r.clone().json().catch(()=>({}));
+      if(r.status===503&&['CIME_DATABASE_QUOTA_EXCEEDED','CIME_PERSISTENCE_UNAVAILABLE'].includes(String(failure.code||''))){
+        window.__cimeSetSafeMode(failure.code==='CIME_DATABASE_QUOTA_EXCEEDED'?'neon_quota':'persistence');
+      }
+      throw new Error(failure.error||('Bootstrap HTTP '+r.status));
+    }
+    window.__cimeClearSafeMode();
     const d=await r.json();
     window.__cimeBootstrap=d;
     window.cimeSessionUser=d.user||window.cimeSessionUser||null;
@@ -1038,7 +1068,11 @@ document.addEventListener('close',function(event){
 },true);
 function openDialog(id){const d=$(id);if(!d)return;if(typeof d.showModal==='function'){try{d.showModal();window.cimeSetScrollLock('dialog:'+id,true);return}catch(e){}}d.setAttribute('open','');d.style.display='block';window.cimeSetScrollLock('dialog:'+id,true);}function closeDialog(id){const d=$(id);if(!d)return;if(typeof d.close==='function'){try{d.close();window.cimeSetScrollLock('dialog:'+id,false);return}catch(e){}}d.removeAttribute('open');d.style.display='none';window.cimeSetScrollLock('dialog:'+id,false);}
 async function load(){
-  if(!navigator.onLine&&window.__cimeOfflineCacheRestored){cimeShowOfflineBanner();return;}
+  if(!navigator.onLine&&window.__cimeOfflineCacheRestored){
+    window.__cimeSetSafeMode?.('network');
+    cimeShowOfflineBanner('network');
+    return;
+  }
   try{
     const boot=window.__cimeBootstrap||(await api('/api/bootstrap'));
     window.__cimeBootstrap=null;
@@ -1058,6 +1092,7 @@ async function load(){
     if($('statsExtra'))$('statsExtra').innerHTML=`📺 ${s.episodes_total??0} episódios cadastrados · ⭐ Nota média ${s.average_rating??'não informada'} · ❤️ ${s.favorites??0} favoritos`;
     saveLibraryCache();
     libraryVisible=12;
+    window.__cimeClearSafeMode?.();
     cimeHideOfflineBanner();
     render();
   }catch(e){
@@ -1065,6 +1100,7 @@ async function load(){
     if(window.__cimeOfflineCacheRestored){
       const message=String(e&&e.message||e||'');
       const reason=!navigator.onLine?'network':/limite de uso do Neon|CIME_DATABASE_QUOTA_EXCEEDED/i.test(message)?'neon_quota':'api_unavailable';
+      window.__cimeSetSafeMode?.(reason==='neon_quota'?'neon_quota':reason==='network'?'network':'persistence');
       cimeShowOfflineBanner(reason);
       return;
     }
@@ -1082,13 +1118,16 @@ function cimeShowOfflineBanner(reason='network'){
     document.body.appendChild(banner);
   }
   banner.textContent=reason==='network'
-    ?'Sem conexão com a internet: exibindo a última biblioteca sincronizada. As funções online voltarão quando a conexão for restabelecida.'
+    ?'Sem conexão com a internet: exibindo a última biblioteca sincronizada em modo somente leitura. Alterações não serão salvas nem colocadas em fila.'
     :reason==='neon_quota'
-      ?'Banco Neon temporariamente bloqueado pelo limite de transferência do plano gratuito. A biblioteca sincronizada permanece salva; alterações e pesquisas dependem da liberação da cota.'
-      :'API ou banco de dados do Cime temporariamente indisponível. Exibindo a última biblioteca sincronizada; isso não significa necessariamente que sua internet caiu.';
+      ?'O Neon atingiu o limite de transferência. A biblioteca sincronizada está em modo somente leitura; alterações não serão salvas nem colocadas em fila.'
+      :'O serviço do Cime está temporariamente indisponível. A biblioteca sincronizada está em modo somente leitura; alterações não serão salvas nem colocadas em fila.';
 }
 function cimeHideOfflineBanner(){const banner=$('cimeOfflineBanner');if(banner)banner.remove();}
-window.addEventListener('offline',()=>{if(window.__cimeOfflineCacheRestored)cimeShowOfflineBanner('network');});
+window.addEventListener('offline',()=>{
+  window.__cimeSetSafeMode?.('network');
+  if(window.__cimeOfflineCacheRestored)cimeShowOfflineBanner('network');
+});
 window.addEventListener('online',()=>{cimeHideOfflineBanner();load();});
 function showToast(msg){let t=document.getElementById('cimeToast');if(!t){t=document.createElement('div');t.id='cimeToast';t.style='position:fixed;right:18px;bottom:18px;z-index:9999;max-width:360px;padding:12px 15px;border-radius:12px;background:#171f32;border:1px solid #34445f;color:#fff;box-shadow:0 15px 40px #0008';document.body.appendChild(t)}t.textContent=msg;t.style.opacity='1';clearTimeout(window.__cimeToast);window.__cimeToast=setTimeout(()=>t.style.opacity='0',3200)}
 async function loadStats(){try{const s=await api('/api/stats');$('stats').innerHTML=`<div class="stat"><b>${s.total}</b><span>TÍTULOS</span></div><div class="stat"><b>${s.watching}</b><span>ASSISTINDO</span></div><div class="stat"><b>${s.done}</b><span>CONCLUÍDOS</span></div><div class="stat"><b>${s.wanted}</b><span>QUERO ASSISTIR</span></div><div class="stat"><b>${s.episodes_watched}</b><span>EPISÓDIOS VISTOS</span></div><div class="stat"><b>${s.completion}%</b><span>PROGRESSO MÉDIO</span></div><div class="stat"><b>${s.average_rating??'—'}</b><span>⭐ NOTA MÉDIA</span></div><div class="stat"><b>${s.favorites}</b><span>❤️ FAVORITOS</span></div>`;$('statsExtra').innerHTML=`📺 ${s.episodes_total} episódios cadastrados · ⭐ Nota média ${s.average_rating??'não informada'} · ❤️ ${s.favorites} favoritos`;}catch(e){$('stats').innerHTML='';}}
