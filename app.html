@@ -1062,11 +1062,21 @@ async function load(){
     render();
   }catch(e){
     console.error('[Cime] Falha ao carregar biblioteca:',e);
-    if(window.__cimeOfflineCacheRestored){cimeShowOfflineBanner();showToast('Modo offline: mostrando a última biblioteca sincronizada. Para salvar alterações e pesquisar títulos, conecte-se à internet.');return;}
+    if(window.__cimeOfflineCacheRestored){
+      const message=String(e&&e.message||e||'');
+      const reason=!navigator.onLine?'network':/limite de uso do Neon|CIME_DATABASE_QUOTA_EXCEEDED/i.test(message)?'neon_quota':'api_unavailable';
+      cimeShowOfflineBanner(reason);
+      const notice=reason==='network'
+        ?'Sem conexão com a internet. Exibindo a última biblioteca sincronizada.'
+        :reason==='neon_quota'
+          ?'O Neon atingiu o limite de transferência do plano gratuito. A biblioteca sincronizada continua disponível; alterações e pesquisas voltarão quando a cota for liberada.'
+          :'A API do Cime ou o banco de dados está temporariamente indisponível. A biblioteca sincronizada continua disponível.';
+      showToast(notice);return;
+    }
     const detalhe=String(e&&e.message||e||'Erro desconhecido').slice(0,180);showToast('Não foi possível carregar a biblioteca: '+detalhe);const root=$('grid');if(root&&!root.children.length)root.innerHTML='<div class="empty"><b>Não foi possível carregar a biblioteca.</b><p style="color:#9aa8bd">'+(typeof esc==='function'?esc(detalhe):detalhe)+'</p><button class="btn" type="button" onclick="load()">Tentar novamente</button></div>';}
 }
 
-function cimeShowOfflineBanner(){
+function cimeShowOfflineBanner(reason='network'){
   let banner=$('cimeOfflineBanner');
   if(!banner){
     banner=document.createElement('div');banner.id='cimeOfflineBanner';
@@ -1074,10 +1084,14 @@ function cimeShowOfflineBanner(){
     banner.style.cssText='position:fixed;top:54px;left:12px;right:12px;z-index:19000;padding:10px 14px;border:1px solid #d6a94b55;border-radius:12px;background:#211b10;color:#f8df9b;font:12px/1.45 system-ui;box-shadow:0 8px 24px #0005;text-align:center';
     document.body.appendChild(banner);
   }
-  banner.textContent='Modo offline: exibindo a última biblioteca sincronizada. Salvar alterações, pesquisar e identificar imagens exige internet.';
+  banner.textContent=reason==='network'
+    ?'Sem conexão com a internet: exibindo a última biblioteca sincronizada. As funções online voltarão quando a conexão for restabelecida.'
+    :reason==='neon_quota'
+      ?'Banco Neon temporariamente bloqueado pelo limite de transferência do plano gratuito. A biblioteca sincronizada permanece salva; alterações e pesquisas dependem da liberação da cota.'
+      :'API ou banco de dados do Cime temporariamente indisponível. Exibindo a última biblioteca sincronizada; isso não significa necessariamente que sua internet caiu.';
 }
 function cimeHideOfflineBanner(){const banner=$('cimeOfflineBanner');if(banner)banner.remove();}
-window.addEventListener('offline',()=>{if(window.__cimeOfflineCacheRestored)cimeShowOfflineBanner();});
+window.addEventListener('offline',()=>{if(window.__cimeOfflineCacheRestored)cimeShowOfflineBanner('network');});
 window.addEventListener('online',()=>{cimeHideOfflineBanner();load();});
 function showToast(msg){let t=document.getElementById('cimeToast');if(!t){t=document.createElement('div');t.id='cimeToast';t.style='position:fixed;right:18px;bottom:18px;z-index:9999;max-width:360px;padding:12px 15px;border-radius:12px;background:#171f32;border:1px solid #34445f;color:#fff;box-shadow:0 15px 40px #0008';document.body.appendChild(t)}t.textContent=msg;t.style.opacity='1';clearTimeout(window.__cimeToast);window.__cimeToast=setTimeout(()=>t.style.opacity='0',3200)}
 async function loadStats(){try{const s=await api('/api/stats');$('stats').innerHTML=`<div class="stat"><b>${s.total}</b><span>TÍTULOS</span></div><div class="stat"><b>${s.watching}</b><span>ASSISTINDO</span></div><div class="stat"><b>${s.done}</b><span>CONCLUÍDOS</span></div><div class="stat"><b>${s.wanted}</b><span>QUERO ASSISTIR</span></div><div class="stat"><b>${s.episodes_watched}</b><span>EPISÓDIOS VISTOS</span></div><div class="stat"><b>${s.completion}%</b><span>PROGRESSO MÉDIO</span></div><div class="stat"><b>${s.average_rating??'—'}</b><span>⭐ NOTA MÉDIA</span></div><div class="stat"><b>${s.favorites}</b><span>❤️ FAVORITOS</span></div>`;$('statsExtra').innerHTML=`📺 ${s.episodes_total} episódios cadastrados · ⭐ Nota média ${s.average_rating??'não informada'} · ❤️ ${s.favorites} favoritos`;}catch(e){$('stats').innerHTML='';}}
