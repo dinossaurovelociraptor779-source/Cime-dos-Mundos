@@ -181,6 +181,8 @@ REGRAS CRÍTICAS:
 - Na resposta season_evidence deve entrar o trecho visual que sustentou a temporada; se não houver, deixe vazio.
 - Quando houver dúvida, forneça até 3 alternativas reais e distintas no campo alternatives.
 - Nunca invente uma obra só porque ela parece visualmente parecida.
+- Videoclipes, AMVs, músicas, trailers e vídeos promocionais NÃO são animes/episódios por si só; identifique a obra de origem somente quando personagens, título ou cena permitirem confirmar isso.
+- Se a imagem mostrar um videoclipe ou material musical sem evidência clara de uma obra de anime, recognized=false e title vazio.
 - Se não houver evidência suficiente, recognized=false e title vazio.
 - confidence deve representar sua confiança real entre 0 e 1.
 """
@@ -646,13 +648,21 @@ def trace_moe_identify(image_bytes):
         try: similarity=max(0.0,min(1.0,float(best.get("similarity") or 0)))
         except Exception: similarity=0.0
         anilist=best.get("anilist") or {}
+        # trace.moe também indexa vídeos musicais. Eles não podem ser tratados
+        # como episódio de anime, mesmo quando há semelhança visual.
+        anilist_format=str(anilist.get("format") or "").strip().upper()
+        if anilist_format == "MUSIC":
+            return {"configured":True,"recognized":False,"provider":"trace.moe",
+                    "similarity":similarity,"reason":"A correspondência visual pertence a um videoclipe, não a um anime."}
         titles=anilist.get("title") or {}
         english=str(titles.get("english") or "").strip()
         romaji=str(titles.get("romaji") or "").strip()
         native=str(titles.get("native") or "").strip()
         title=english or romaji or native
-        if not title or similarity<0.88:
-            return {"configured":True,"recognized":False,"provider":"trace.moe","similarity":similarity,"reason":"A semelhança visual ficou abaixo do limite de confirmação."}
+        if not title or similarity<0.92:
+            return {"configured":True,"recognized":False,"provider":"trace.moe","similarity":similarity,
+                    "trace_format":anilist_format,
+                    "reason":"A semelhança visual ficou abaixo do limite reforçado de confirmação."}
         aliases=[name for name in (english,romaji,native) if name and name!=title]
         filename=str(best.get("filename") or "")
         season_hint=infer_season_from_title_text(filename)
@@ -666,7 +676,8 @@ def trace_moe_identify(image_bytes):
             "visible_title_text":"","alternatives":[],"model":"trace.moe",
             "provider":"trace.moe","vision_mode":"reverse_scene_search",
             "trace_similarity":similarity,"trace_episode":best.get("episode"),
-            "trace_anilist_id":anilist.get("id"),"trace_filename":filename
+            "trace_anilist_id":anilist.get("id"),"trace_filename":filename,
+            "trace_format":anilist_format
         }
     except requests.Timeout:
         return {"configured":True,"recognized":False,"provider":"trace.moe","error":"A busca visual demorou mais que o limite."}
@@ -727,6 +738,8 @@ REGRAS DE IDENTIFICAÇÃO:
 - NÃO traduza títulos. "Fire Force" continua "Fire Force". Um título traduzido só pode ser tratado como alias para procurar o título oficial.
 - Se houver texto quebrado, reconstrua pelo contexto visual.
 - Não aceite um trecho genérico como título (ex.: "Arte da", "Curtir", "Apareceu").
+- Videoclipes, AMVs, músicas, trailers e vídeos promocionais não são automaticamente animes. Não use o título da música como título do anime.
+- Se a imagem mostrar um videoclipe sem evidência clara da obra de origem, recognized=false, found=false e canonical_title vazio.
 - Se a imagem não permitir uma identificação confiável, recognized=false.
 - Se houver temporada/arco visível (por exemplo, "Swordsmith Village"), identifique temporada e arco separadamente.
 - Nunca deduza uma temporada apenas por aparência do personagem; use texto visível e conhecimento verificável.
@@ -5334,15 +5347,42 @@ class Handler(
                 # A etapa profunda usa o mesmo fallback multi-provedor do caminho rápido.
                 vconf=float(vision.get("confidence",0) or 0) if isinstance(vision,dict) else 0.0
                 fast_visual=bool(vision.get("recognized")) and vconf>=0.86
-                # Só pagamos o custo da análise profunda quando o caminho rápido não é confiável.
-                need_deep = image_vision_configured() and (not fast_visual or not str(vision.get("title_raw") or vision.get("title") or "").strip())
+                # Sem um título confirmado pelo OCR, toda imagem passa por uma
+                # segunda leitura visual (recortes). Confiança alta de uma única
+                # resposta da IA não é prova suficiente para escolher uma obra.
+                fast_vision_candidate=dict(vision) if isinstance(vision,dict) else {}
+                fast_vision_title=str(fast_vision_candidate.get("title_raw") or fast_vision_candidate.get("title") or "").strip()
+                visual_consensus=False
+                need_deep = image_vision_configured() and not anchor_known_initial
                 if need_deep:
-                    deep_hint=" ".join(str(x) for x in [vision.get("title_raw") or "", *(vision.get("aliases") or []), anchor_text] if str(x).strip())
+                    deep_hint=" ".join(str(x) for x in [fast_vision_title, *(fast_vision_candidate.get("aliases") or []), anchor_text] if str(x).strip())
                     deep_vision=image_vision_analyze(body, deep_hint[:1800], True)
-                    if deep_vision.get("recognized") or float(deep_vision.get("confidence",0) or 0)>vconf:
-                        vision=deep_vision
+                    deep_title=str(deep_vision.get("title_raw") or deep_vision.get("title") or "").strip()
+                    try:
+                        fast_confidence=float(fast_vision_candidate.get("confidence") or 0)
+                        deep_confidence=float(deep_vision.get("confidence") or 0)
+                    except Exception:
+                        fast_confidence=deep_confidence=0.0
+                    visual_consensus=bool(
+                        fast_vision_candidate.get("recognized") and deep_vision.get("recognized")
+                        and fast_vision_title and deep_title
+                        and _title_match_score(fast_vision_title,{"title":deep_title})>=84
+                        and fast_confidence>=0.82 and deep_confidence>=0.82
+                    )
+                    # Se as duas leituras discordarem, conserva a melhor hipótese
+                    # apenas para pesquisa/verificação; ela não será confirmada sozinha.
+                    if deep_vision.get("recognized") and (
+                        not fast_vision_candidate.get("recognized") or deep_confidence>fast_confidence
+                    ):
+                        vision=dict(deep_vision)
                         deep_visual=True
-                        vconf=float(vision.get("confidence",0) or 0)
+                    else:
+                        vision=dict(fast_vision_candidate)
+                    vision["visual_consensus"]=visual_consensus
+                    vision["fast_visual_title"]=fast_vision_title
+                    vision["deep_visual_title"]=deep_title
+                    vision["deep_visual_confidence"]=deep_confidence
+                    vconf=float(vision.get("confidence",0) or 0)
 
                 fast_visual=bool(vision.get("recognized")) and float(vision.get("confidence",0) or 0)>=0.86
                 anchor_known = canonical_title_from_text(anchor_text) or ""
@@ -5412,10 +5452,9 @@ class Handler(
 
                 candidatos = clean_candidates
                 canonical = clean_candidates[0] if clean_candidates else ""
-                strong_identity=bool(
-                    anchor_known_initial or known_from_ocr or
-                    (fast_visual and float(vision.get("confidence",0) or 0)>=0.94)
-                )
+                # Só o texto efetivamente legível na imagem pode criar uma âncora
+                # forte. A confiança declarada por um único modelo visual não basta.
+                strong_identity=bool(anchor_known_initial or known_from_ocr)
 
                 search_trace = []
                 results = []
@@ -5522,7 +5561,9 @@ class Handler(
                     combined_verify = None
                     # Verificação multimodal só entra se ainda existir conflito.
                     # Preferimos confirmar do que adivinhar.
-                    if (not strong_identity) and vision_configured() and (not best or best_score < 84 or mismatch or (vision.get("confidence",0) or 0) < 0.86):
+                    # Quando não há título inequívoco no OCR, a hipótese visual
+                    # sempre precisa de uma verificação multimodal com pesquisa web.
+                    if (not strong_identity) and vision_configured() and not offline_identity:
                         combined_verify = openai_vision_web_identify(body, texto[:1800])
                         if combined_verify.get("found"):
                             v_verified=combined_verify.get("canonical_title") or combined_verify.get("title") or canonical
@@ -5606,14 +5647,22 @@ class Handler(
                 # a retornar um anime errado.
                 if combined_verify and combined_verify.get("found") and _valid_ai_title(combined_title):
                     final_title = combined_title
-                elif known_from_ocr and best and _title_match_score(known_from_ocr,best) >= 84:
-                    final_title = best.get("title") or known_from_ocr
-                elif best and float(best.get("_match_score", 0)) >= 84:
-                    final_title = best.get("title") or final_title
-                elif vision.get("recognized") and vtitle and vconf >= 0.94:
-                    final_title = vtitle
+                elif strong_identity:
+                    anchor_title=known_from_ocr or anchor_known_initial or canonical
+                    if best and _title_match_score(anchor_title,best)>=84:
+                        final_title=best.get("title") or anchor_title
+                    else:
+                        final_title=anchor_title
+                elif vision.get("provider")=="trace.moe" and vconf>=0.92 and vtitle:
+                    # trace.moe é aceito apenas após o filtro de formato MUSIC e
+                    # o limiar visual reforçado aplicado na própria função.
+                    final_title=vtitle
+                elif visual_consensus and vision.get("recognized") and vtitle and vconf>=0.82:
+                    final_title=vtitle
                 else:
-                    final_title = canonical or final_title
+                    # Não transforma uma hipótese isolada ou um resultado de
+                    # catálogo parecido em identificação confirmada.
+                    final_title=""
                 vision_steps = [
                     {"stage":"trace_moe","status":"recognized" if trace_result.get("recognized") else ("error" if trace_result.get("error") else ("no_match" if trace_result.get("provider")=="trace.moe" else "skipped")),
                      "detail":trace_result.get("evidence") or trace_result.get("error") or trace_result.get("reason") or ""},
@@ -5639,7 +5688,12 @@ class Handler(
                         "status":"found" if research.get("found") else ("error" if research.get("error") else "no_result"),
                         "detail":research.get("error") or (research.get("sources") or [])[:5]
                     })
-                canonical = final_title or canonical
+                canonical = final_title or (known_from_ocr or anchor_known_initial or "")
+                if not canonical:
+                    # Sem evidência suficiente, não devolve um resultado de catálogo
+                    # que possa ser confundido com a obra da imagem.
+                    results=[]
+                    best=None
                 # Quando o OCR encontrou um alias inequívoco, só exibimos registros
                 # que correspondam ao título canônico exato. Isso impede que resultados
                 # de hipóteses secundárias contaminem a lista com obras sem relação.
@@ -5679,13 +5733,13 @@ class Handler(
                     identity_confidence = min(0.98, max(vconf, final_match/100))
                 elif final_match >= 84:
                     identity_confidence = min(0.96, max(vconf, final_match/100))
-                elif vision.get("provider")=="trace.moe" and vconf>=0.88:
+                elif vision.get("provider")=="trace.moe" and vconf>=0.92:
                     identity_confidence = min(0.98,vconf)
                 elif vconf >= 0.94:
                     identity_confidence = min(0.94, vconf)
                 else:
                     identity_confidence = min(0.70, max(vconf, final_match/100))
-                identity_verified = bool(offline_identity or (vision.get("provider")=="trace.moe" and vconf>=0.88) or (identity_confidence >= 0.86 and (best or combined_verify and combined_verify.get("found"))))
+                identity_verified = bool(offline_identity or (vision.get("provider")=="trace.moe" and vconf>=0.92) or (identity_confidence >= 0.86 and (best or combined_verify and combined_verify.get("found"))))
                 # Temporada só é aceita quando existe marcador explícito no OCR
                 # ou uma evidência textual explícita devolvida pela visão.
                 # Metadados de catálogo/pesquisa descrevem a obra, não a temporada

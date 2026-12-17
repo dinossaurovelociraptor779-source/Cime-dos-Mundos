@@ -285,6 +285,21 @@ class SmartVisionRegressionTests(unittest.TestCase):
         self.assertIn("[ivxl]{1,5}", self.app)
         self.assertIn("replace(/[l]/g,'i')", self.app)
 
+    def test_visual_only_identification_requires_deep_and_web_cross_check(self):
+        self.assertIn("need_deep = image_vision_configured() and not anchor_known_initial", self.source)
+        self.assertIn("visual_consensus=bool(", self.source)
+        self.assertIn("if (not strong_identity) and vision_configured() and not offline_identity:", self.source)
+        self.assertIn("strong_identity=bool(anchor_known_initial or known_from_ocr)", self.source)
+        self.assertIn('elif visual_consensus and vision.get("recognized")', self.source)
+        self.assertIn('final_title=""', self.source)
+
+    def test_trace_moe_rejects_music_videos_and_raises_similarity_threshold(self):
+        self.assertIn('if anilist_format == "MUSIC":', self.source)
+        self.assertIn("Videoclipes, AMVs, músicas", self.source)
+        self.assertIn("não são automaticamente animes", self.source)
+        self.assertIn('similarity<0.92', self.source)
+        self.assertIn('"trace_format":anilist_format', self.source)
+
     def test_image_endpoint_has_diagnostics_and_result_contract(self):
         self.assertIn('"success": True', self.source)
         self.assertIn('"timing":', self.source)
