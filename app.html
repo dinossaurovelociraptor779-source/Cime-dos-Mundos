@@ -1066,18 +1066,15 @@ async function load(){
       const message=String(e&&e.message||e||'');
       const reason=!navigator.onLine?'network':/limite de uso do Neon|CIME_DATABASE_QUOTA_EXCEEDED/i.test(message)?'neon_quota':'api_unavailable';
       cimeShowOfflineBanner(reason);
-      const notice=reason==='network'
-        ?'Sem conexão com a internet. Exibindo a última biblioteca sincronizada.'
-        :reason==='neon_quota'
-          ?'O Neon atingiu o limite de transferência do plano gratuito. A biblioteca sincronizada continua disponível; alterações e pesquisas voltarão quando a cota for liberada.'
-          :'A API do Cime ou o banco de dados está temporariamente indisponível. A biblioteca sincronizada continua disponível.';
       return;
     }
     const detalhe=String(e&&e.message||e||'Erro desconhecido').slice(0,180);showToast('Não foi possível carregar a biblioteca: '+detalhe);const root=$('grid');if(root&&!root.children.length)root.innerHTML='<div class="empty"><b>Não foi possível carregar a biblioteca.</b><p style="color:#9aa8bd">'+(typeof esc==='function'?esc(detalhe):detalhe)+'</p><button class="btn" type="button" onclick="load()">Tentar novamente</button></div>';}
 }
 
 function cimeShowOfflineBanner(reason='network'){
-  let banner=$('cimeOfflineBanner');
+  const banners=document.querySelectorAll('#cimeOfflineBanner');
+  let banner=banners[0]||null;
+  banners.forEach((item,index)=>{if(index>0)item.remove();});
   if(!banner){
     banner=document.createElement('div');banner.id='cimeOfflineBanner';
     banner.setAttribute('role','status');banner.setAttribute('aria-live','polite');
@@ -2239,7 +2236,7 @@ document.addEventListener('click',function(e){const id=e.target.closest('[id]')?
 loadTheme();showView('library');
 window.addEventListener('error',e=>{console.error(e.error||e.message);showToast('O Cime encontrou um erro nesta tela, mas continua aberto.');});
 window.addEventListener('popstate',function(){cimeGoBack();});
-window.addEventListener('load',async()=>{loadTheme();setSelectionMode(false);restoreLibraryCache();if(!navigator.onLine&&window.__cimeOfflineCacheRestored)cimeShowOfflineBanner();await load();showView('library');});
+window.addEventListener('load',async()=>{loadTheme();setSelectionMode(false);restoreLibraryCache();await load();showView('library');});
 </script>
 <style>
 #c5go{touch-action:auto}
