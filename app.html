@@ -1120,8 +1120,8 @@ function cimeShowOfflineBanner(reason='network'){
   banner.textContent=reason==='network'
     ?'Sem conexão com a internet: exibindo a última biblioteca sincronizada em modo somente leitura. Alterações não serão salvas nem colocadas em fila.'
     :reason==='neon_quota'
-      ?'O Neon atingiu o limite de transferência. A biblioteca sincronizada está em modo somente leitura; alterações não serão salvas nem colocadas em fila.'
-      :'O serviço do Cime está temporariamente indisponível. A biblioteca sincronizada está em modo somente leitura; alterações não serão salvas nem colocadas em fila.';
+      ?'O Neon atingiu o limite de transferência do plano gratuito. A última biblioteca sincronizada continua disponível em modo somente leitura. Alterações não serão salvas nem colocadas em fila.'
+      :'O serviço de sincronização está temporariamente indisponível. A última biblioteca sincronizada continua disponível em modo somente leitura. Alterações não serão salvas nem colocadas em fila.';
 }
 function cimeHideOfflineBanner(){const banner=$('cimeOfflineBanner');if(banner)banner.remove();}
 window.addEventListener('offline',()=>{
