@@ -5305,17 +5305,10 @@ class Handler(
                 # na própria tela (ex.: "Arte da Espada Online" = Sword Art Online).
                 anchor_text=read_image_anchor_text(body)
                 anchor_known_initial=canonical_title_from_text(anchor_text) or ""
-                if anchor_known_initial:
-                    # Texto inequívoco reconhecido por alias oficial: evita uma chamada
-                    # visual lenta que poderia substituir o título por uma obra aleatória.
-                    vision={"configured":image_vision_configured(),"recognized":True,
-                            "title":anchor_known_initial,"title_raw":anchor_known_initial,
-                            "aliases":[],"category":"Anime","season":None,"season_title":"",
-                            "arc":"","episode":None,"season_evidence":"",
-                            "confidence":0.98,"evidence":"Título oficial identificado pelo OCR-âncora e pelo dicionário de aliases.",
-                            "alternatives":[],"provider":"OCR anchor","vision_mode":"ocr_anchor"}
-                elif image_vision_configured():
-                    # O OCR é uma pista auxiliar importante em capturas de streaming.
+                # REGRA SMART VISION: OCR nunca substitui a análise visual.
+                # Mesmo quando encontra um alias conhecido, a imagem inteira é enviada
+                # ao provedor de visão. O texto extraído serve apenas como pista auxiliar.
+                if image_vision_configured():
                     vision=image_vision_analyze(body,anchor_text[:1800],False)
                 else:
                     vision={"configured":False,"recognized":False,"title_raw":"","aliases":[],"category":"","season":None,"season_title":"","arc":"","confidence":0,"reason":"Nenhum provedor de IA visual configurado; será usado OCR + catálogo."}
@@ -5379,13 +5372,8 @@ class Handler(
 
                 clean_candidates = []
                 seen_c = set()
-                # Uma correspondência exata/forte do repertório no OCR da própria tela
-                # tem prioridade sobre uma hipótese visual isolada. A IA não pode
-                # substituir texto inequívoco por uma obra sem relação.
-                if anchor_known_initial:
-                    # Um título oficial encontrado no texto visível é a âncora.
-                    # Não misturar alternativas especulativas da IA ou ruído da tela.
-                    candidatos=[anchor_known_initial]
+                # A hipótese visual vem primeiro; OCR e aliases entram como evidências
+                # auxiliares e podem ajudar a desempatar, mas nunca apagar a visão.
                 for c in candidatos:
                     c = limpar_linha(c)
                     if not c:
@@ -5402,19 +5390,18 @@ class Handler(
                     if len(clean_candidates) >= 10:
                         break
 
-                if vtitle and vision.get("confidence", 0) >= 0.85 and not anchor_known_initial:
+                if vtitle and vision.get("recognized") and vision.get("confidence", 0) >= 0.68:
                     clean_candidates = [vtitle] + [
                         x for x in clean_candidates
                         if normalizar_texto(x) != normalizar_texto(vtitle)
                     ]
-                if anchor_known_initial:
-                    clean_candidates=[anchor_known_initial]
 
                 candidatos = clean_candidates
                 canonical = clean_candidates[0] if clean_candidates else ""
+                # Somente a visão (ou busca reversa de cena confirmada) pode
+                # ativar o caminho de identidade forte. OCR isolado não confirma uma obra.
                 strong_identity=bool(
-                    anchor_known_initial or known_from_ocr or
-                    (fast_visual and float(vision.get("confidence",0) or 0)>=0.94)
+                    fast_visual and float(vision.get("confidence",0) or 0)>=0.94
                 )
 
                 search_trace = []
@@ -5432,7 +5419,7 @@ class Handler(
                     _cat_hint = vision.get("category", "") if isinstance(vision, dict) else ""
                     if fast_visual and not _cat_hint:
                         _cat_hint = "Anime"
-                    offline_identity = (not vision_configured() and bool(known_from_ocr) and normalizar_texto(canonical) == normalizar_texto(known_from_ocr))
+                    offline_identity = (not image_vision_configured() and bool(known_from_ocr) and normalizar_texto(canonical) == normalizar_texto(known_from_ocr))
                     if offline_identity:
                         results = [{"title":canonical,"type":"Anime","category":"Anime","source":"Repertório local","_match_score":96.0}]
                         best = results[0]

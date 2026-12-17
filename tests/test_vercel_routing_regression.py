@@ -71,7 +71,8 @@ class VercelRoutingRegressionTests(unittest.TestCase):
         self.assertIn("_simple_synopsis", self.server)
         enrich = self.server[self.server.index("def _safe_enrich_title("):self.server.index("Gateway.read_body =")]
         self.assertNotIn("updates['rating']", enrich)
-        self.assertIn("if not row.get('synopsis_pt')", enrich)
+        self.assertIn("old_synopsis_pt=_clean_text(row.get('synopsis_pt'))", enrich)
+        self.assertIn("if not old_synopsis_pt or _is_provider_error_text(old_synopsis_pt):", enrich)
 
     def test_panel_displays_retry_when_episode_history_fails(self):
         self.assertIn("data-panel-retry", self.app)

@@ -29,7 +29,7 @@ class SmartVisionRegressionTests(unittest.TestCase):
         self.assertIn("languages:['por','eng']", self.app)
         self.assertIn("languages:['eng']", self.app)
         self.assertIn("T.createWorker(attempt.languages,1", self.app)
-        self.assertIn("const maxQueries=isCatalog?10:9;", self.app)
+        self.assertIn("const maxQueries=isCrunchyroll?1:(isNetflix?10:9);", self.app)
         self.assertIn("if(queries.length>=maxQueries)break;", self.app)
 
     def test_ocr_retries_multiple_cdns_and_language_fallbacks(self):
@@ -144,8 +144,18 @@ class SmartVisionRegressionTests(unittest.TestCase):
             node for node in self.tree.body
             if isinstance(node, ast.FunctionDef) and node.name == "inspect_uploaded_image"
         )
-        namespace = {"Image": Image, "ImageOps": __import__("PIL.ImageOps", fromlist=["ImageOps"]), "BytesIO": BytesIO, "ValueError": ValueError}
-        isolated = ast.Module(body=[function], type_ignores=[])
+        helper = next(
+            node for node in self.tree.body
+            if isinstance(node, ast.FunctionDef) and node.name == "_assess_photo_quality"
+        )
+        namespace = {
+            "Image": Image,
+            "ImageOps": ImageOps,
+            "ImageFilter": ImageFilter,
+            "BytesIO": BytesIO,
+            "ValueError": ValueError,
+        }
+        isolated = ast.Module(body=[helper, function], type_ignores=[])
         exec(compile(isolated, "server_legacy.py", "exec"), namespace)
         inspect_image = namespace["inspect_uploaded_image"]
 
@@ -215,10 +225,10 @@ class SmartVisionRegressionTests(unittest.TestCase):
         self.assertIn("candidate_year", self.source) if "candidate_year" in self.source else None
 
     def test_catalog_scan_uses_one_parallel_batch_and_longer_timeout(self):
-        self.assertIn("/api/anime/catalog-batch?", self.app)
+        self.assertIn("api('/api/anime/catalog-batch'", self.app)
         self.assertIn("platform=isNetflix?'netflix':'crunchyroll'", self.app)
         self.assertIn("isCatalogLookup?52000", self.app)
-        self.assertIn("maxQueries=isCatalog?10:9", self.app)
+        self.assertIn("maxQueries=isCrunchyroll?1:(isNetflix?10:9)", self.app)
         self.assertIn("crunchCueCount>=2", self.app)
         self.assertIn("netflixCueCount>=2", self.app)
         self.assertIn("season:seasonHint", self.app)
@@ -274,7 +284,7 @@ class SmartVisionRegressionTests(unittest.TestCase):
 
     def test_jikan_season_label_is_not_read_before_initialization(self):
         self.assertNotIn("if best.get('season') and not season_number:", self.source)
-        self.assertIn('season_number = vision.get("season")', self.source)
+        self.assertIn('"season_number": obj.get("season")', self.source)
 
     def test_ocr_identity_still_queries_official_cover_catalog(self):
         self.assertIn("if canonical and offline_identity:", self.source)
@@ -290,6 +300,16 @@ class SmartVisionRegressionTests(unittest.TestCase):
         self.assertIn('"timing":', self.source)
         self.assertIn('"diagnostics":', self.source)
         self.assertIn('"season_number":season_number', self.source)
+
+    def test_recognition_upload_filename_matches_compressed_mime_type(self):
+        self.assertIn("recognitionBlob.type==='image/jpeg'?'recognition.jpg':f.name", self.app)
+        self.assertIn("'X-Recognition-Original-Name':f.name", self.app)
+        self.assertIn("recognitionBlob=await compressRecognitionImage(f)", self.app)
+
+    def test_use_this_work_reads_the_local_smart_vision_result_store(self):
+        self.assertIn("const cimeUseStore=new Map();", self.app)
+        self.assertIn("const x=cimeUseStore.get(u.dataset.useKey);", self.app)
+        self.assertNotIn("window.cimeUseStore?.get(u.dataset.useKey)", self.app)
 
 if __name__ == "__main__":
     unittest.main()
