@@ -444,6 +444,13 @@ html,body{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 .library-scan-status p{margin:6px 0;font-size:13px;line-height:1.5}.library-scan-status details{margin-top:8px;font-size:12px}
 .library-scan-status details>div{margin-top:8px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto;color:var(--muted)}
 </style>
+<style id="cime-rating-and-framing">
+.cime-zero-star{display:block;width:100%;height:100%}
+.cime-rating-art{filter:brightness(1.15) contrast(1.18) saturate(1.15)}
+.manual-cover-preview canvas{width:100px;height:150px;border:1px solid #60708c;border-radius:9px}
+#coverFraming:not([hidden]){display:grid;gap:8px}
+#coverFraming label{display:grid;grid-template-columns:120px 1fr;align-items:center}
+</style>
 </head>
 <body style="padding-top:48px"><div id="c5bar" style="position:fixed;top:0;left:0;right:0;z-index:20000;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:8px 12px;background:#0b1019eb;border-bottom:1px solid #ffffff12;font:13px system-ui"><span id="c5user">Conta</span><button id="c5MissingFields" type="button" title="Ver campos que ainda faltam preencher" style="padding:7px 9px;border-radius:9px;background:#332817;color:#fde68a;border:1px solid #6b4b20">⚠️ Pendências</button><button onclick="c5openGroups()" style="padding:7px 9px;border-radius:9px;background:#192235;color:#fff;border:1px solid #30405b">👥 Grupos</button><button onclick="c5feedback()" style="padding:7px 9px;border-radius:9px;background:#192235;color:#fff;border:1px solid #30405b">🐞 Feedback</button><button onclick="cimeLogout()" style="padding:7px 9px;border-radius:9px;background:#192235;color:#fff;border:1px solid #30405b">Sair</button></div><script>let lastUploadAsset=null;
 try{
@@ -499,7 +506,7 @@ async function c5me(){try{const d=window.cimeSessionUser;if(d){document.getEleme
   <div class="toolbar compact-toolbar">
     <input class="search library-search" id="librarySearch" placeholder="🔎 Buscar na sua biblioteca..." autocomplete="off">
     <select class="filter" id="filter"><option value="all">Todos</option><option value="Quero assistir">Quero assistir</option><option value="Assistindo">Assistindo</option><option value="Concluído">Concluído</option><option value="Pausado">Pausado</option><option value="Abandonado">Abandonado</option><option value="Aguardando">Aguardando</option><option value="Não informado">Não informado</option><option value="favorite">❤️ Favoritos</option></select>
-    <select class="filter" id="genreFilter"><option value="all">🏷️ Todos os gêneros</option></select>
+    <select class="filter" id="genreFilter"><option value="all">Todos os gêneros</option></select>
     <select class="filter" id="sort"><option value="rating">Maior nota</option><option value="recent">Mais recentes</option><option value="name">Nome A–Z</option><option value="progress">Maior progresso</option><option value="episodes">Mais episódios</option></select>
     <button class="bulk-btn" id="openFilters" title="Abrir todos os filtros da biblioteca">🔽 Filtros <span id="filterBadge" class="filter-badge" style="display:none">0</span></button>
   </div>
@@ -565,7 +572,7 @@ async function c5me(){try{const d=window.cimeSessionUser;if(d){document.getEleme
   <div class="field"><label>Data de término <span class="muted">(opcional)</span></label><input id="end" placeholder="DD/MM/AAAA"></div>
   <div class="field full"><label>📷 Data da foto <span class="muted">(EXIF, quando disponível)</span></label><div style="display:flex;gap:8px"><input id="photoDate" placeholder="Não encontrada" readonly style="flex:1"><button type="button" class="btn" id="usePhotoDate" disabled>Usar no término</button></div></div>
   <div class="field"><label>⭐ Favorito</label><select id="favorite"><option value="0">Não</option><option value="1">Sim</option></select></div>
-  <div class="field full cover-upload-field"><label>🖼️ Adicionar capa a anime, série ou filme <span class="muted">(opcional)</span></label><input id="manualCoverInput" type="file" accept="image/jpeg,image/png,image/webp"><div id="manualCoverPreview" class="manual-cover-preview"><span>Escolha uma imagem para usar como capa</span></div><button class="btn mini" type="button" id="manualCoverRemove">Remover capa escolhida</button><small class="muted">A imagem escolhida será usada como capa principal deste título. Você pode enviar um pôster que criou.</small></div>
+  <div class="field full cover-upload-field"><label>🖼️ Adicionar capa a anime, série ou filme <span class="muted">(opcional)</span></label><input id="manualCoverInput" type="file" accept="image/jpeg,image/png,image/webp"><div id="manualCoverPreview" class="manual-cover-preview"><span>Escolha uma imagem para usar como capa</span></div><button class="btn mini" type="button" id="manualCoverRemove">Remover capa escolhida</button><div id="coverFraming" hidden><label>Zoom <input id="coverZoom" type="range" min="1" max="3" step="0.05" value="1"></label><label>Posição horizontal <input id="coverX" type="range" min="0" max="100" value="50"></label><label>Posição vertical <input id="coverY" type="range" min="0" max="100" value="50"></label></div><small class="muted">A prévia mostra o enquadramento que será salvo como capa.</small></div>
   <div class="field full"><label>📚 Temporadas da série <span class="muted">(você pode editar os episódios de cada temporada)</span></label><div id="seasonEditor" class="season-editor"></div></div>
 </div><div class="actions"><button class="btn" id="cancel">Cancelar</button><button class="btn primary" id="save">Salvar</button></div></div></dialog>
 
@@ -595,8 +602,8 @@ async function c5me(){try{const d=window.cimeSessionUser;if(d){document.getEleme
   <div id="netflixPreview" class="file-preview"></div></section>
   <section class="import-card tomato-card"><div class="import-card-top"><div class="source-icon tomato">🍅</div><div><div class="source-title">Tomato</div><div class="source-sub">Histórico exportado do Tomato</div></div><span class="source-badge neutral">FLEXÍVEL</span></div>
   <div class="import-steps"><span>1</span> Exporte o histórico no Tomato e escolha o arquivo salvo.</div>
-  <div class="import-help">Aceita CSV, JSON, TXT e HTML do Tomato. Também aceita arquivos JSON de avaliações com notas, temporadas e opiniões.</div>
-  <label class="file-drop" for="tomatoHistoryFile"><span>🍅</span><b>Selecionar arquivo do Tomato ou avaliações</b><small>CSV · JSON · TXT · HTML · até 50 MB</small><em id="tomatoFileName">Nenhum arquivo selecionado</em></label><input id="tomatoHistoryFile" type="file" accept=".csv,.json,.txt,.html,.htm" hidden>
+  <div class="import-help">Aceita CSV, JSON, TXT, HTML e PDF do Tomato. Também aceita arquivos JSON de avaliações com notas, temporadas e opiniões.</div>
+  <label class="file-drop" for="tomatoHistoryFile"><span>🍅</span><b>Selecionar arquivo do Tomato ou avaliações</b><small>CSV · JSON · TXT · HTML · PDF · até 50 MB</small><em id="tomatoFileName">Nenhum arquivo selecionado</em></label><input id="tomatoHistoryFile" type="file" accept=".csv,.json,.txt,.html,.htm,.pdf" hidden>
   <div id="tomatoPreview" class="file-preview"></div></section>
 </div>
 <div class="import-safety"><span>🛡️</span><div><b>Importação segura</b><div>O Cime não apaga sua biblioteca. Repetidos são ignorados e as temporadas são organizadas automaticamente.</div></div></div>
@@ -678,14 +685,18 @@ function seasonEntries(x){if(!x||typeof x!=="object")return [];const hit=__seaso
 function searchBlob(x){if(!x||typeof x!=="object")return "";const hit=__searchCache.get(x);if(hit)return hit;const out=[x.name,x.title_english,x.title_japanese,x.category,...genresArr(x)].filter(Boolean).join(" " ).toLowerCase();__searchCache.set(x,out);return out}
 function genrePT(g){return genrePTMap[g]||g}
 function hasGenre(x,g){return genresArr(x).some(v=>v.toLowerCase()===String(g).toLowerCase())}
-function genreBadges(x){const gs=genresArr(x);if(!gs.length)return "";return `<div class="genre-wrap">${gs.slice(0,6).map(g=>`<span class="genre ${g.toLowerCase()==='romance'?'romance':''}">🏷️ ${esc(genrePT(g))}</span>`).join("")}</div>`}
-function populateGenreFilter(){const sel=$("genreFilter");if(!sel)return;const current=sel.value;const all=[...new Set(titles.flatMap(t=>genresArr(t)))].sort((a,b)=>genrePT(a).localeCompare(genrePT(b),'pt-BR'));sel.innerHTML='<option value="all">🏷️ Todos os gêneros</option>'+all.map(g=>`<option value="${esc(g)}">${g.toLowerCase()==='romance'?'💗':'🏷️'} ${esc(genrePT(g))}</option>`).join("");if([...sel.options].some(o=>o.value===current))sel.value=current;}
+function genreBadges(x){const gs=genresArr(x);if(!gs.length)return "";return `<div class="genre-wrap">${gs.slice(0,6).map(g=>`<span class="genre ${g.toLowerCase()==='romance'?'romance':''}">${esc(genrePT(g))}</span>`).join("")}</div>`}
+function populateGenreFilter(){const sel=$("genreFilter");if(!sel)return;const current=sel.value;const all=[...new Set(titles.flatMap(t=>genresArr(t)))].sort((a,b)=>genrePT(a).localeCompare(genrePT(b),'pt-BR'));sel.innerHTML='<option value="all">🏷️ Todos os gêneros</option>'+all.map(g=>`<option value="${esc(g)}">$${esc(genrePT(g))}</option>`).join("");if([...sel.options].some(o=>o.value===current))sel.value=current;}
 function coverOf(a){
   const ss=seasonEntries(a);
   const seasonCover=ss.find(e=>Number(e.season||1)===Number(a.current_season||1))?.cover;
+  const main=String(a.cover||'');
+  if(main.startsWith('/media/')&&main!==a.cover_collage)return main;
   return seasonCover||a.cover||a.cover_collage||a?.images?.jpg?.large_image_url||a?.images?.webp?.large_image_url||a?.images?.jpg?.image_url||a?.images?.webp?.image_url||"";
 }
 function coverListOf(a){
+  const main=String(a.cover||'');
+  if(main.startsWith('/media/')&&main!==a.cover_collage)return [{src:main,season:Number(a.current_season||1)}];
   const ss=seasonEntries(a).filter(e=>e.cover).map(e=>({src:e.cover,season:Number(e.season||1)}));
   if(ss.length>1) return ss;
   if(ss.length===1) return ss;
@@ -797,9 +808,57 @@ async function loadImportedHistory(offset=0){
  }catch(e){}
 }
 function formatBytes(n){if(!Number.isFinite(n))return '';if(n<1024)return n+' B';if(n<1024*1024)return (n/1024).toFixed(1)+' KB';return (n/1024/1024).toFixed(1)+' MB'}
-function previewImportFile(inputId,nameId,previewId){const input=$(inputId),name=$(nameId),preview=$(previewId);if(!input||!name||!preview)return;input.onchange=()=>{const f=input.files[0];if(!f){name.textContent='Nenhum arquivo selecionado';preview.innerHTML='';return;}name.textContent=f.name;preview.innerHTML=`<div class="preview-pill">📎 <strong>${esc(f.name)}</strong><span>· ${formatBytes(f.size)}</span></div>`;};}
+const tomatoPdfCache=new WeakMap();
+function parseTomatoPdfLines(lines){
+ const result=[],seen=new Set();
+ const dateRe=/\b(?:\d{1,2}[\/.-]\d{1,2}[\/.-]\d{4}|\d{4}-\d{2}-\d{2})(?:[ T]\d{2}:\d{2}(?::\d{2})?)?\b/g;
+ for(let line of lines){
+  line=String(line||'').replace(/\s+/g,' ').trim();
+  if(!line||/^(tomato|hist[oó]rico|watch history|title|t[ií]tulo|page \d+|p[aá]gina \d+)$/i.test(line))continue;
+  const dates=line.match(dateRe)||[];
+  const season=line.match(/\b(?:temporada|season|T)\s*(\d+)\b/i);
+  const episode=line.match(/\b(?:epis[oó]dio|episode|EP|E)\s*(\d+)\b/i);
+  const title=line.replace(dateRe,'').replace(/\b(?:temporada|season|T|epis[oó]dio|episode|EP|E)\s*\d+\b/gi,'').replace(/^[\s|,;:–—-]+|[\s|,;:–—-]+$/g,'').trim();
+  if(!title||/^\d+$/.test(title))continue;
+  const key=[title.toLocaleLowerCase('pt-BR'),dates[0]||'',season?.[1]||'',episode?.[1]||''].join('|');
+  if(seen.has(key))continue;
+  seen.add(key);result.push({title,watched_at:dates[0]||'',season:season?Number(season[1]):null,episode:episode?Number(episode[1]):null});
+ }
+ return result;
+}
+async function readTomatoPdf(file){
+ if(tomatoPdfCache.has(file))return tomatoPdfCache.get(file);
+ const task=(async()=>{
+  const base='https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/';
+  const pdfjs=await import(base+'pdf.mjs');
+  pdfjs.GlobalWorkerOptions.workerSrc=base+'pdf.worker.mjs';
+  const loading=pdfjs.getDocument({data:new Uint8Array(await file.arrayBuffer())});
+  const pdf=await loading.promise,lines=[];
+  try{
+   for(let p=1;p<=pdf.numPages;p++){
+    const page=await pdf.getPage(p),content=await page.getTextContent();
+    let line='',lastY=null;
+    for(const item of content.items){
+     if(typeof item.str!=='string')continue;
+     const y=item.transform?.[5];
+     if(lastY!==null&&y!==undefined&&Math.abs(y-lastY)>3&&line.trim()){lines.push(line.trim());line='';}
+     line+=(line?' ':'')+item.str;lastY=y??lastY;
+     if(item.hasEOL){if(line.trim())lines.push(line.trim());line='';lastY=null;}
+    }
+    if(line.trim())lines.push(line.trim());
+    page.cleanup();
+   }
+  }finally{await pdf.destroy();}
+  const entries=parseTomatoPdfLines(lines);
+  if(!entries.length)throw new Error('O PDF não contém texto reconhecível. PDFs digitalizados precisam de OCR.');
+  return entries;
+ })();
+ tomatoPdfCache.set(file,task);
+ try{return await task;}catch(e){tomatoPdfCache.delete(file);throw new Error('Tomato PDF: '+e.message);}
+}
+function previewImportFile(inputId,nameId,previewId){const input=$(inputId),name=$(nameId),preview=$(previewId);if(!input||!name||!preview)return;input.onchange=async()=>{const f=input.files[0];if(!f){name.textContent='Nenhum arquivo selecionado';preview.innerHTML='';return;}name.textContent=f.name;preview.innerHTML=`<div class="preview-pill">📎 <strong>${esc(f.name)}</strong><span>· ${formatBytes(f.size)}</span></div>`;if(inputId==='tomatoHistoryFile'&&/\.pdf$/i.test(f.name)){preview.insertAdjacentHTML('beforeend','<p>Extraindo texto do PDF…</p>');try{const entries=await readTomatoPdf(f);if(input.files[0]!==f)return;preview.innerHTML='<p>'+entries.length+' registro(s) encontrado(s). Confira antes de importar.</p><ul>'+entries.slice(0,10).map(e=>'<li>'+esc(e.title)+'</li>').join('')+'</ul>';}catch(e){if(input.files[0]===f)preview.textContent=e.message;}}};}
 previewImportFile('netflixHistoryFile','netflixFileName','netflixPreview');previewImportFile('tomatoHistoryFile','tomatoFileName','tomatoPreview');
-function validateImportFile(file,kind){if(!file)return null;if(file.size>50*1024*1024)throw new Error(`${kind}: o arquivo ultrapassa 50 MB.`);const ext=(file.name.split('.').pop()||'').toLowerCase();const allowed=kind==='Netflix'?['csv']:['csv','json','txt','html','htm'];if(!allowed.includes(ext))throw new Error(`${kind}: formato .${ext||'desconhecido'} não é aceito.`);return ext;}
+function validateImportFile(file,kind){if(!file)return null;if(file.size>50*1024*1024)throw new Error(`${kind}: o arquivo ultrapassa 50 MB.`);const ext=(file.name.split('.').pop()||'').toLowerCase();const allowed=kind==='Netflix'?['csv']:['csv','json','txt','html','htm','pdf'];if(!allowed.includes(ext))throw new Error(`${kind}: formato .${ext||'desconhecido'} não é aceito.`);return ext;}
 function normalizeImportedRows(entries){return (Array.isArray(entries)?entries:[]).map(e=>({...e,title:String(e.title||e.name||e.show||e.series||e.movie||e.source_title||'').trim(),watched_at:String(e.watched_at||e.date||e.watchedAt||e.startTime||e.timestamp||''),profile:String(e.profile||e.profileName||e.user||''),season:e.season??e.seasonNumber??null,episode:e.episode??e.episodeNumber??null})).filter(e=>e.title);}
 function setHistoryImportProgress(label,percent){
   const msg=$('historyImportMsg');if(!msg)return;
@@ -821,7 +880,7 @@ async function importHistoryFiles(){
       batches.push({source:'netflix',entries});
     }
     if(tf){
-      const ext=validateImportFile(tf,'Tomato'),raw=await tf.text();
+      const ext=validateImportFile(tf,'Tomato'),raw=ext==='pdf'?'':await tf.text();
       let entries=[];
       if(ext==='json'){
         let j;try{j=JSON.parse(raw);}catch(_){throw new Error('Tomato: o JSON não pôde ser lido.');}
@@ -833,7 +892,8 @@ async function importHistoryFiles(){
           const arr=Array.isArray(j)?j:(j.history||j.items||j.titles||j.watchHistory||j.data||[]);
           entries=arr.map(x=>typeof x==='string'?{title:x}:{title:x.title||x.name||x.show||x.series||x.movie,watched_at:x.watched_at||x.date||x.watchedAt||x.updatedAt||'',profile:x.profile||x.profileName||x.user||'',season:x.season??x.seasonNumber,episode:x.episode??x.episodeNumber});
         }
-      }else if(ext==='csv')entries=parseDelimitedHistory(raw);
+      }else if(ext==='pdf')entries=await readTomatoPdf(tf);
+      else if(ext==='csv')entries=parseDelimitedHistory(raw);
       else if(ext==='html'||ext==='htm'){
         const doc=new DOMParser().parseFromString(raw,'text/html');
         const table=doc.querySelector('table');
@@ -1140,20 +1200,26 @@ function ensureCimeRatingSprite(){
  });
  return window.__cimeRatingSpritePromise;
 }
-function ratingStarMarkup(value,item,variant='cover'){
+function ratingBand(value){
+ if(value===null||value===undefined||String(value).trim()==='')return null;
  const n=Number(value);
- if(!Number.isFinite(n)||n<1||n>10)return '';
- const score=Math.max(1,Math.min(10,Math.round(n)));
+ return Number.isFinite(n)&&n>=0&&n<=10?Math.floor(n):null;
+}
+function ratingStarMarkup(value,item,variant='cover'){
+ const score=ratingBand(value);
+ if(score===null)return '';
+ const n=Number(value),label='Nota '+n.toFixed(1)+' de 10';
+ const zero='<svg viewBox="0 0 64 76" aria-hidden="true" class="cime-zero-star"><path d="M32 3 40 24 62 27 45 43 49 68 32 55 15 68 19 43 2 27 24 24Z" fill="#28354d" stroke="#b7c7df" stroke-width="3" stroke-linejoin="round"/><text x="32" y="46" text-anchor="middle" fill="#fff" font-size="23" font-weight="800">0</text></svg>';
  const col=(score-1)%5,row=Math.floor((score-1)/5);
- ensureCimeRatingSprite();
- const label='Nota '+n.toFixed(1)+' de 10';
- return '<span class="cime-rating-art-wrap is-'+variant+'" role="img" aria-label="'+esc(label)+'" title="'+esc(label)+'"><span class="cime-rating-art" aria-hidden="true" style="background-position:'+(col*25)+'% '+(row*100)+'%"></span><span class="cime-rating-number" aria-hidden="true">'+n.toFixed(1)+'</span></span>';
+ if(score>0)ensureCimeRatingSprite();
+ const art=score===0?zero:'<span class="cime-rating-art" aria-hidden="true" style="background-position:'+(col*25)+'% '+(row*100)+'%"></span>';
+ return '<span class="cime-rating-art-wrap is-'+variant+'" role="img" aria-label="'+esc(label)+'" title="'+esc(label)+'">'+art+'<span class="cime-rating-number" aria-hidden="true">'+n.toFixed(1)+'</span></span>';
 }
 function ratingCollectionPreviewHtml(){
- const cards=Array.from({length:10},(_,i)=>{
-  return '<article class="star-preview-card" aria-label="Estrela da nota '+(i+1)+'.0"><div class="star-preview-mark">'+ratingStarMarkup(i+1,{},'preview')+'</div></article>';
+ const cards=Array.from({length:11},(_,i)=>{
+  return '<article class="star-preview-card" aria-label="Estrela da nota '+i+'.0"><div class="star-preview-mark">'+ratingStarMarkup(i,{},'preview')+'</div></article>';
  }).join('');
- return '<div class="star-preview-intro"><span class="eyebrow">CIME DOS MUNDOS 5.0</span><h2>Estrelas das avaliações</h2><p>As dez artes oficiais, na mesma ordem da imagem enviada.</p></div><div class="star-preview-grid">'+cards+'</div>';
+ return '<div class="star-preview-intro"><span class="eyebrow">CIME DOS MUNDOS 5.0</span><h2>Estrelas das avaliações</h2><p>Modelos de avaliação de 0 a 10.</p></div><div class="star-preview-grid">'+cards+'</div>';
 }
 function openStarCollectionPreview(){
  let dlg=$('starCollectionPreviewDlg');
@@ -1187,7 +1253,15 @@ function missingTitleFields(x){const fields=[];const has=v=>v!==null&&v!==undefi
 function updateMissingFieldsBadge(){const b=$('c5MissingFields');if(!b)return;const pending=titles.filter(x=>missingTitleFields(x).length);b.textContent=pending.length?'⚠️ '+pending.length+' com pendências':'✓ Tudo completo';b.style.background=pending.length?'#332817':'#12352b';b.style.color=pending.length?'#fde68a':'#a7f3d0';b.style.borderColor=pending.length?'#6b4b20':'#24634c';b.title=pending.length?'Ver os títulos com campos que faltam preencher':'Nenhum campo pendente na biblioteca'}
 function openMissingFieldsDialog(){const pending=titles.map(x=>({x,fields:missingTitleFields(x)})).filter(v=>v.fields.length);let dlg=$('c5MissingFieldsDlg');if(!dlg){dlg=document.createElement('dialog');dlg.id='c5MissingFieldsDlg';document.body.appendChild(dlg)}dlg.innerHTML='<div class="modal" style="width:min(720px,calc(100vw - 28px));max-height:85dvh;overflow:auto"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><h2>⚠️ Campos que faltam preencher</h2><button type="button" class="btn mini" id="c5MissingClose">Fechar</button></div><p class="muted">A nota pessoal e sua avaliação são opcionais. Esta lista ajuda a localizar dados ainda não preenchidos; nada será completado com informações inventadas.</p>'+(pending.length?pending.map(({x,fields})=>'<button type="button" class="btn" data-missing-edit="'+esc(x.id)+'" style="display:block;width:100%;text-align:left;margin:8px 0;padding:12px"><b>'+esc(x.name)+'</b><div class="muted" style="white-space:normal;margin-top:4px">'+esc(fields.join(' · '))+'</div></button>').join(''):'<div class="note">Nenhum campo pendente encontrado.</div>')+'</div>';dlg.showModal();dlg.querySelector('#c5MissingClose').onclick=()=>dlg.close();dlg.querySelectorAll('[data-missing-edit]').forEach(btn=>btn.onclick=()=>{const x=titles.find(t=>String(t.id)===String(btn.dataset.missingEdit));dlg.close();if(x)openEdit(x)});}
 document.addEventListener('click',e=>{if(e.target.closest('#c5MissingFields'))openMissingFieldsDialog()});
-function render(){readFilterState();const f=$("filter").value,gf=$("genreFilter").value;let list=titles.slice();const q=($("librarySearch")?.value||"").trim().toLowerCase();if(q)list=list.filter(x=>searchBlob(x).includes(q));if(f!=="all")list=f==="favorite"?list.filter(x=>x.favorite):list.filter(x=>x.status===f);if(gf!=="all")list=list.filter(x=>hasGenre(x,gf));list=applyAdvancedFilterToList(list);const so=advancedFilters.sort!=="recent"?advancedFilters.sort:$("sort")?.value||"recent";if($("sort"))$("sort").value=so;list=sortList(list);updateFilterBadge();const cont=list.filter(x=>x.status==="Assistindo").slice(0,6);$("continueGrid").innerHTML=cont.map(x=>card(x,false)).join("");$("continueSection").style.display=cont.length?"block":"none";const slice=list.slice(0,libraryVisible);$("grid").innerHTML=list.length?slice.map((x,i)=>card(x,i<3)).join(""):"<div class=\"empty\">Nenhum título encontrado.</div>";const more=$("libraryMore"),info=$("libraryMoreInfo"),btn=$("libraryMoreBtn");if(more){more.style.display=list.length>slice.length?"block":"none";if(info)info.textContent=`Mostrando ${slice.length} de ${list.length} títulos`;if(btn)btn.onclick=()=>{libraryVisible+=12;render()}}optimizeVisibleImages();updateMissingFieldsBadge();}
+const cimeGridMarkup=new WeakMap();
+function updateLibraryGrid(element,html,append=false){
+ const previous=cimeGridMarkup.get(element);
+ if(previous===html)return;
+ if(append&&previous&&html.startsWith(previous)&&!previous.includes('class="empty"'))element.insertAdjacentHTML('beforeend',html.slice(previous.length));
+ else element.innerHTML=html;
+ cimeGridMarkup.set(element,html);
+}
+function render(){readFilterState();const f=$("filter").value,gf=$("genreFilter").value;let list=titles.slice();const q=($("librarySearch")?.value||"").trim().toLowerCase();if(q)list=list.filter(x=>searchBlob(x).includes(q));if(f!=="all")list=f==="favorite"?list.filter(x=>x.favorite):list.filter(x=>x.status===f);if(gf!=="all")list=list.filter(x=>hasGenre(x,gf));list=applyAdvancedFilterToList(list);const so=advancedFilters.sort!=="recent"?advancedFilters.sort:$("sort")?.value||"recent";if($("sort"))$("sort").value=so;list=sortList(list);updateFilterBadge();const cont=list.filter(x=>x.status==="Assistindo").slice(0,6);updateLibraryGrid($("continueGrid"),cont.map(x=>card(x,false)).join(""));$("continueSection").style.display=cont.length?"block":"none";const slice=list.slice(0,libraryVisible);updateLibraryGrid($("grid"),list.length?slice.map((x,i)=>card(x,i<3)).join(""):"<div class=\"empty\">Nenhum título encontrado.</div>",true);const more=$("libraryMore"),info=$("libraryMoreInfo"),btn=$("libraryMoreBtn");if(more){more.style.display=list.length>slice.length?"block":"none";if(info)info.textContent=`Mostrando ${slice.length} de ${list.length} títulos`;if(btn)btn.onclick=()=>{libraryVisible+=12;render()}}optimizeVisibleImages();updateMissingFieldsBadge();}
 async function patch(id,data,options={}){await api('/api/titles/'+id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});const index=titles.findIndex(t=>String(t.id)===String(id));if(index>=0){titles[index]={...titles[index],...data};saveLibraryCache();}if(options.render!==false){render();window.dispatchEvent(new Event('cime:library-updated'));}if($('statsView')?.style.display!=='none')void loadStats();return index>=0?titles[index]:null;}
 function franchiseCover(x){const covers=seasonCovers(x);const fallback=x.cover||"";const all=Array.from(new Set([...(covers||[]),...(fallback?[fallback]:[])].filter(Boolean))).slice(0,3);const fav=`<button class="fav ${x.favorite?'active':''}" data-fav="${x.id}" title="Favoritar">${x.favorite?'❤️':'🤍'}</button>`;if(!all.length)return `<div class="cover placeholder">🎬${fav}</div>`;if(all.length===1)return `<div class="cover"><img loading="lazy" decoding="async" src="${esc(all[0])}" onerror="this.parentElement.classList.add('placeholder');this.remove()" alt="Capa de ${esc(x.name)}">${fav}</div>`;return `<div class="cover collage c${all.length}">${all.map(u=>`<img loading="lazy" decoding="async" src="${esc(u)}" onerror="this.remove()" alt="Capa de ${esc(x.name)}">`).join('')}${fav}</div>`}
 function renderSeasonEditor(x){const ss=seasonEntries(x);if(!$('seasonEditor'))return;const photos=Array.isArray(x.local_cover_photos)?x.local_cover_photos:[];const list=ss.length?ss:[{season:x.current_season||1,episodes:x.episodes||0,score:x.rating||'',status:x.status||'Quero assistir'}];$('seasonEditor').innerHTML=list.map(e=>{const n=Number(e.season||1);const cover=e.cover||photos.find(p=>Number(p.season||0)===n)?.path||'';return `<div class="season-edit-row" data-season="${n}" data-current-episode="${Number(e.current_episode||0)}"><div style="display:flex;align-items:center;gap:8px;min-width:74px"><b>T${n}</b>${cover?`<img src="${esc(cover)}" style="width:34px;height:48px;object-fit:cover;border-radius:6px" loading="lazy" decoding="async" onerror="this.style.display='none'">`:''}</div><input data-season-episodes type="number" min="0" value="${e.episodes??''}" placeholder="Episódios"><input data-season-score type="number" min="0" max="10" step="0.1" value="${e.score??''}" placeholder="Sua nota"><select data-season-status>${['Quero assistir','Assistindo','Concluído','Pausado','Abandonado','Aguardando','Não informado'].map(v=>`<option ${String(e.status||'Quero assistir')===v?'selected':''}>${v}</option>`).join('')}</select><span class="muted" style="font-size:11px">${cover?'📸 capa OK':'📸 sem capa'}</span><button type="button" class="btn mini" data-remove-season title="Remover temporada">🗑️</button></div>`}).join('')+`<div class="note" style="margin-top:8px">⭐ Cada temporada tem sua própria nota/status. 📸 Capas enviadas pela identificação podem ficar associadas à temporada.</div><button type="button" class="btn" id="addSeasonRow">＋ Adicionar temporada</button>`;$('seasonEditor').querySelector('#addSeasonRow').onclick=()=>{const nums=Array.from($('seasonEditor').querySelectorAll('.season-edit-row')).map(r=>Number(r.dataset.season||0));const n=(Math.max(0,...nums)+1)||1;const row=document.createElement('div');row.className='season-edit-row';row.dataset.season=n;row.dataset.currentEpisode='0';row.innerHTML=`<div style="min-width:74px"><b>T${n}</b></div><input data-season-episodes type="number" min="0" placeholder="Episódios"><input data-season-score type="number" min="0" max="10" step="0.1" placeholder="Sua nota"><select data-season-status>${['Quero assistir','Assistindo','Concluído','Pausado','Abandonado','Aguardando','Não informado'].map(v=>`<option>${v}</option>`).join('')}</select><span class="muted" style="font-size:11px">📸 sem capa</span><button type="button" class="btn mini" data-remove-season title="Remover temporada">🗑️</button>`;$('seasonEditor').insertBefore(row,$('addSeasonRow'));};$('seasonEditor').onclick=e=>{const b=e.target.closest('[data-remove-season]');if(b){const rows=$('seasonEditor').querySelectorAll('.season-edit-row');if(rows.length>1)b.closest('.season-edit-row')?.remove();else showToast('A série precisa ter pelo menos uma temporada.');}};}
@@ -1372,7 +1446,7 @@ $('themeDark').onclick=()=>applyTheme('dark');$('themeLight').onclick=()=>applyT
 $('usePhotoDate')?.addEventListener('click',()=>{const v=$('photoDate')?.value||'';if(v&&$('end')){$('end').value=v;showToast('📷 Data da foto usada como término.')}});
 
 $("category")?.addEventListener("change",syncCategoryFields);$("filter").onchange=()=>{libraryVisible=12;render()};$("genreFilter").onchange=()=>{libraryVisible=12;render()};$("add").onclick=()=>{selectedCover="";manualCoverFile=null;if($('manualCoverInput'))$('manualCoverInput').value='';updateManualCoverPreview('');selectedMeta={};$("save").dataset.id="";$("name").value="";$("rating").value="";$("reviewNotes").value="";$("episodes").value="";$("currentEpisode").value=0;$("currentSeason").value=1;$("totalSeasons").value="";$("start").value="";$("end").value="";$("favorite").value="0";$("genresInput").value="";$("category").value="Anime";$("status").value="Quero assistir";$("titleEnglish").value="";$("titleRomaji").value="";$("titleJapanese").value="";$("yearInput").value="";$("durationInput").value="";$("releaseStatusInput").value="";$("releaseDateInput").value="";$("synopsisInput").value="";$("synopsisPtInput").value="";renderSeasonEditor({});syncCategoryFields();openDialog("dlg")};$("cancel").onclick=()=>closeDialog("dlg");
-$("save").onclick=async()=>{const button=$("save");if(button.disabled)return;button.disabled=true;button.textContent='Salvando…';try{if(manualCoverFile){const uploadedCover=await api('/api/cover-upload',{method:'POST',headers:{'Content-Type':manualCoverFile.type||'image/jpeg','X-Filename':manualCoverFile.name||'cime-cover.jpg'},body:manualCoverFile});selectedCover=uploadedCover.path||selectedCover;manualCoverFile=null;updateManualCoverPreview(selectedCover);}const id=button.dataset.id;const data={name:$("name").value.trim(),category:$("category").value,status:$("status").value,rating:$("rating").value,notes:$("reviewNotes").value.trim(),episodes:isFilmTitle({category:$("category").value})?"":$("episodes").value,current_episode:isFilmTitle({category:$("category").value})?0:$("currentEpisode").value,current_season:isFilmTitle({category:$("category").value})?1:$("currentSeason").value,total_seasons:isFilmTitle({category:$("category").value})?0:$("totalSeasons").value,start_date:$("start").value,end_date:$("end").value,favorite:$("favorite").value,cover:selectedCover,banner:selectedMeta.banner||"",external_ids:selectedMeta.external_ids||{},title_english:$("titleEnglish").value.trim(),title_japanese:$("titleJapanese").value.trim(),title_romaji:$("titleRomaji").value.trim(),synopsis:$("synopsisInput").value.trim(),synopsis_pt:$("synopsisPtInput").value.trim(),release_status:$("releaseStatusInput").value.trim(),release_date:$("releaseDateInput").value.trim(),year:$("yearInput").value||"",season:selectedMeta.season||"",duration:$("durationInput").value.trim(),genres:($("genresInput").value||((selectedMeta.genres||[]).join(", "))),source_id:selectedMeta.id||"",local_cover_photos:Array.isArray(selectedMeta.local_cover_photos)?selectedMeta.local_cover_photos:[],seasons_json:JSON.stringify(isFilmTitle({category:$("category").value})?[]:readSeasonEditor()),captured_at:$('photoDate')?.value||''};if(!data.name)throw new Error('Informe o nome do título.');if(id){await patch(id,data);}else{await api('/api/titles',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});}closeDialog("dlg");await load();if(!id){const key=String(data.name||'').trim().toLocaleLowerCase('pt-BR');const saved=titles.find(x=>String(x.name||'').trim().toLocaleLowerCase('pt-BR')===key);if(saved)void enrichSavedTitle(saved.id);}showToast('✅ Título salvo na biblioteca.');}catch(e){showToast('❌ Não foi possível salvar: '+(e?.message||'erro desconhecido'));console.error('Cime: falha ao salvar título',e);}finally{button.disabled=false;button.textContent='Salvar';}};
+$("save").onclick=async()=>{const button=$("save");if(button.disabled)return;button.disabled=true;button.textContent='Salvando…';try{if(manualCoverFile){const framedFile=await makeFramedCover();const uploadedCover=await api('/api/cover-upload',{method:'POST',headers:{'Content-Type':framedFile.type,'X-Filename':framedFile.name},body:framedFile});selectedCover=uploadedCover.path||selectedCover;manualCoverFile=null;updateManualCoverPreview(selectedCover);}const id=button.dataset.id;const data={name:$("name").value.trim(),category:$("category").value,status:$("status").value,rating:$("rating").value,notes:$("reviewNotes").value.trim(),episodes:isFilmTitle({category:$("category").value})?"":$("episodes").value,current_episode:isFilmTitle({category:$("category").value})?0:$("currentEpisode").value,current_season:isFilmTitle({category:$("category").value})?1:$("currentSeason").value,total_seasons:isFilmTitle({category:$("category").value})?0:$("totalSeasons").value,start_date:$("start").value,end_date:$("end").value,favorite:$("favorite").value,cover:selectedCover,banner:selectedMeta.banner||"",external_ids:selectedMeta.external_ids||{},title_english:$("titleEnglish").value.trim(),title_japanese:$("titleJapanese").value.trim(),title_romaji:$("titleRomaji").value.trim(),synopsis:$("synopsisInput").value.trim(),synopsis_pt:$("synopsisPtInput").value.trim(),release_status:$("releaseStatusInput").value.trim(),release_date:$("releaseDateInput").value.trim(),year:$("yearInput").value||"",season:selectedMeta.season||"",duration:$("durationInput").value.trim(),genres:($("genresInput").value||((selectedMeta.genres||[]).join(", "))),source_id:selectedMeta.id||"",local_cover_photos:Array.isArray(selectedMeta.local_cover_photos)?selectedMeta.local_cover_photos:[],seasons_json:JSON.stringify(isFilmTitle({category:$("category").value})?[]:readSeasonEditor()),captured_at:$('photoDate')?.value||''};if(!data.name)throw new Error('Informe o nome do título.');if(id){await patch(id,data);}else{await api('/api/titles',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});}closeDialog("dlg");await load();if(!id){const key=String(data.name||'').trim().toLocaleLowerCase('pt-BR');const saved=titles.find(x=>String(x.name||'').trim().toLocaleLowerCase('pt-BR')===key);if(saved)void enrichSavedTitle(saved.id);}showToast('✅ Título salvo na biblioteca.');}catch(e){showToast('❌ Não foi possível salvar: '+(e?.message||'erro desconhecido'));console.error('Cime: falha ao salvar título',e);}finally{button.disabled=false;button.textContent='Salvar';}};
 async function importReviewRecords(file){
   if(!file)return;
   if(file.size>12*1024*1024)throw new Error('O arquivo JSON ultrapassa o limite de 12 MB.');
@@ -4296,9 +4370,34 @@ function updateManualCoverPreview(source){
   const value=String(source||'');
   if(manualCoverPreviewUrl&&manualCoverPreviewUrl!==value){URL.revokeObjectURL(manualCoverPreviewUrl);manualCoverPreviewUrl='';}
   if(value.startsWith('blob:'))manualCoverPreviewUrl=value;
+  document.getElementById('coverFraming').hidden=true;
   if(!value){box.innerHTML='<span>Escolha uma imagem para usar como capa</span>';return;}
   box.innerHTML='<img src="'+esc(value)+'" alt="Prévia da capa escolhida"><b>Capa selecionada</b>';
+  if(value.startsWith('blob:')){
+   const img=box.querySelector('img'),canvas=document.createElement('canvas');canvas.width=800;canvas.height=1200;canvas.setAttribute('aria-label','Enquadramento da capa');box.prepend(canvas);img.hidden=true;img.addEventListener('load',drawCoverFrame,{once:true});
+  }
 }
+function drawCoverFrame(){
+ const box=document.getElementById('manualCoverPreview'),img=box?.querySelector('img'),canvas=box?.querySelector('canvas');
+ if(!img||!canvas||!img.naturalWidth)return;
+ const ctx=canvas.getContext('2d'),w=canvas.width,h=canvas.height;
+ const zoom=Number(document.getElementById('coverZoom').value);
+ const x=Number(document.getElementById('coverX').value)/100,y=Number(document.getElementById('coverY').value)/100;
+ const scale=Math.min(w/img.naturalWidth,h/img.naturalHeight)*zoom;
+ const iw=img.naturalWidth*scale,ih=img.naturalHeight*scale;
+ ctx.fillStyle='#0b1120';ctx.fillRect(0,0,w,h);
+ ctx.drawImage(img,(w-iw)*x,(h-ih)*y,iw,ih);
+}
+async function makeFramedCover(){
+ const canvas=document.querySelector('#manualCoverPreview canvas');
+ if(!canvas)throw new Error('Prévia da capa indisponível.');
+ const img=document.querySelector('#manualCoverPreview img');
+ await img.decode();drawCoverFrame();
+ const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.92));
+ if(!blob)throw new Error('Não foi possível preparar a capa.');
+ return new File([blob],'cime-cover.jpg',{type:'image/jpeg'});
+}
+['coverZoom','coverX','coverY'].forEach(id=>document.getElementById(id)?.addEventListener('input',drawCoverFrame));
 document.getElementById('manualCoverInput')?.addEventListener('change',event=>{
   const file=event.target.files?.[0]||null;
   manualCoverFile=file;
@@ -4308,9 +4407,13 @@ document.getElementById('manualCoverInput')?.addEventListener('change',event=>{
   }
   manualCoverPreviewUrl=URL.createObjectURL(file);
   updateManualCoverPreview(manualCoverPreviewUrl);
+  document.getElementById('coverFraming').hidden=false;
+  ['coverZoom','coverX','coverY'].forEach((id,i)=>document.getElementById(id).value=[1,50,50][i]);
+  drawCoverFrame();
 });
 document.getElementById('manualCoverRemove')?.addEventListener('click',()=>{
   manualCoverFile=null;selectedCover='';
+  document.getElementById('coverFraming').hidden=true;
   if(document.getElementById('manualCoverInput'))document.getElementById('manualCoverInput').value='';
   updateManualCoverPreview('');
 });
@@ -4450,4 +4553,9 @@ document.getElementById('manualCoverRemove')?.addEventListener('click',()=>{
 .star-preview-card{min-width:0;min-height:174px;display:flex;align-items:center;justify-content:center;padding:12px 7px;border:1px solid rgba(132,155,190,.17);border-radius:15px;background:radial-gradient(circle at 50% 15%,rgba(81,119,175,.14),transparent 68%),#111a29}
 .star-preview-mark{width:100%;display:flex;align-items:center;justify-content:center}
 @media(max-width:650px){.star-collection-modal{padding:14px}.star-preview-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.star-preview-card{min-height:155px;padding:8px 4px}}
-</style></body></html>
+</style><style id="cime-rating-contrast">
+.cime-rating-art-wrap .cime-rating-art{filter:brightness(1.2) contrast(1.2) saturate(1.2);mix-blend-mode:normal}
+.cime-rating-art-wrap.is-cover{width:52px!important;height:63px!important}
+.cime-rating-art-wrap.is-home{width:46px!important;height:56px!important}
+</style>
+</body></html>
