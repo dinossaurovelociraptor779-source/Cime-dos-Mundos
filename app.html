@@ -1789,6 +1789,34 @@ function renderCatalogScan(scan){
   });
 }
 
+function cimeScreenHeadings(lines){
+  const result=[],seen=new Set();
+  const clean=value=>String(value||'').replace(/\s+/g,' ').trim();
+  const plausible=value=>{
+    const words=value.split(/\s+/);
+    return value.length>=4&&value.length<=90&&words.length<=12&&
+      /[\p{L}]/u.test(value)&&!/[.!…]$/.test(value)&&
+      !/^(?:continuar|assistir|baixar|coment[aá]rios|curtir|favoritado|trailer|temporada|season|epis[oó]dio|episode|netflix|crunchyroll|detalhes|avalia[cç][aã]o)(?:\s|$)/i.test(value);
+  };
+  const add=value=>{
+    if(!plausible(value))return;
+    const key=value.toLocaleLowerCase('pt-BR');
+    if(!seen.has(key)){seen.add(key);result.push(value);}
+  };
+  const rows=lines.map(clean).filter(Boolean);
+  for(let i=1;i<rows.length;i++){
+    // Ano acompanhado por gêneros, duração ou indicadores de episódios.
+    if(!/\b(?:19|20)\d{2}\b/.test(rows[i])||rows[i].length>110)continue;
+    const previous=rows.slice(Math.max(0,i-3),i).filter(x=>! /^(?:continuar|assistir|netflix|trailer)$/i.test(x));
+    if(previous.length>=2&&/:$/.test(previous[previous.length-2]))add(previous.slice(-2).join(' '));
+    if(previous.length>=2&&previous[previous.length-1].length<42&&previous[previous.length-2].length<50){
+      add(previous.slice(-2).join(' '));
+    }
+    if(previous.length)add(previous[previous.length-1]);
+    if(previous.length>=2)add(previous[previous.length-2]);
+  }
+  return result.slice(0,6);
+}
 async function cimeBrowserOcrSearch(file,onProgress,options={}){
   const text=typeof options.text==='string'?options.text:await cimeBrowserImageOcr(file,onProgress,options.quickOnly?{maxViews:1}:{});
   if(!text)return {text:'',results:[],multiResults:[],detectedTitles:[],unmatchedTitles:[],query:'',isCrunchyroll:false,isNetflix:false,isCatalog:false};
@@ -1828,7 +1856,8 @@ async function cimeBrowserOcrSearch(file,onProgress,options={}){
     if(letters/Math.max(1,value.length)<.42)score-=30;
     return score;
   };
-  const candidates=[];
+  const headings=isCatalog?[]:cimeScreenHeadings(rawLines);
+  const candidates=[...headings];
   let crunchyrollHeroTitle='';
   if(isCrunchyroll){
     const explicit=rawLines.find(line=>/^s\s*\d{1,2}\s*[:：-]\s*/i.test(line));
@@ -1906,7 +1935,11 @@ async function cimeBrowserOcrSearch(file,onProgress,options={}){
   if(isCrunchyroll&&crunchyrollHeroTitle){
     candidates.sort((a,b)=>a===crunchyrollHeroTitle?-1:(b===crunchyrollHeroTitle?1:scoreLine(b)-scoreLine(a)));
   }else if(!isCrunchyroll){
-    candidates.sort((a,b)=>scoreLine(b)-scoreLine(a));
+    candidates.sort((a,b)=>{
+      const ai=headings.indexOf(a),bi=headings.indexOf(b);
+      if(ai>=0||bi>=0)return (ai<0?Infinity:ai)-(bi<0?Infinity:bi);
+      return scoreLine(b)-scoreLine(a);
+    });
   }
   const maxQueries=isCrunchyroll?1:(isNetflix?10:9);
   if(isCrunchyroll&&!crunchyrollHeroTitle)return {text,results:[],multiResults:[],detectedTitles:[],unmatchedTitles:[],query:'',isCrunchyroll,isNetflix,isCatalog,lookupErrors:[]};
