@@ -2583,18 +2583,13 @@ def read_image_anchor_text(image_bytes):
         image=_resize_for_ocr(ImageOps.exif_transpose(Image.open(BytesIO(image_bytes))),max_width=1280)
         text=pytesseract.image_to_string(image,lang=OCR_LANGUAGE,config='--oem 3 --psm 6 -c preserve_interword_spaces=1')
         text=str(text or '').strip()
-        low=normalizar_texto(text)
-        known=canonical_title_from_text(text) or ''
-        season_hit=infer_season_from_title_text(text)
-
-        # Se já temos título ou temporada, não gastamos uma segunda bateria de OCR.
-        if known or (isinstance(season_hit,dict) and season_hit.get('season')):
-            result=((known+' ') if known else '')+text
-            result=result[:3600]
+        # O texto devolvido deve conter apenas o que o OCR leu.
+        # Hipóteses do catálogo são avaliadas separadamente pelo identificador.
+        if exact_ocr_identity(text) or (infer_season_from_title_text(text) or {}).get("verified_hint"):
+            result=text[:3600]
             _ocr_cache_put(image_bytes,result,"anchor")
             return result
 
-        # Fallback barato: duas regiões em paralelo apenas quando o quadro inteiro falhou.
         w,h=image.size
         crops=[image.crop((0,0,w,int(h*0.55))), image.crop((0,int(h*0.45),w,h))]
         import concurrent.futures
@@ -2604,11 +2599,7 @@ def read_image_anchor_text(image_bytes):
             for f in fs:
                 try: parts.append(f.result())
                 except Exception: pass
-        text=' '.join([text,*parts]).strip()
-        known=canonical_title_from_text(text) or ''
-        if known:
-            text=known+' '+text
-        result=text[:3600]
+        result="\n".join([text,*parts]).strip()[:3600]
         _ocr_cache_put(image_bytes,result,"anchor")
         return result
     except Exception:
