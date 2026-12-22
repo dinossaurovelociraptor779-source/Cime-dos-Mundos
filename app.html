@@ -1791,7 +1791,7 @@ function renderCatalogScan(scan){
 
 function cimeScreenHeadings(lines){
   const result=[],seen=new Set();
-  const clean=value=>String(value||'').replace(/\s+/g,' ').trim();
+  const clean=value=>String(value||'').replace(/(\p{L})\s+\|\s+(\p{L})/gu,'$1 I $2').replace(/\s+/g,' ').trim();
   const plausible=value=>{
     const words=value.split(/\s+/);
     return value.length>=4&&value.length<=90&&words.length<=12&&
@@ -1832,6 +1832,7 @@ async function cimeBrowserOcrSearch(file,onProgress,options={}){
   if(seasonHintMatch){const raw=seasonHintMatch[1].toLowerCase().replace(/[l]/g,'i');const roman={i:1,ii:2,iii:3,iv:4,v:5,vi:6,vii:7,viii:8,ix:9,x:10};const parsed=/^\d+$/.test(raw)?Number(raw):(roman[raw]||0);if(parsed>0)seasonHint=parsed;}
   if(options.detectOnly)return {text,isCrunchyroll,isNetflix,isCatalog,results:[],multiResults:[],detectedTitles:[],unmatchedTitles:[],query:''};
   const rawLines=text.split(/\r?\n/).map(line=>line
+    .replace(/(\p{L})\s+\|\s+(\p{L})/gu,'$1 I $2')
     .replace(/[|_]+/g,' ')
     .replace(/\b(netflix|crunchyroll)\b/gi,' ')
     .replace(/\b(watch now|assistir agora|play now|continue watching)\b/gi,' ')
