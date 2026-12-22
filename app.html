@@ -1110,16 +1110,25 @@ async function load(){
         localStorage.setItem('cime5LastUser',JSON.stringify(window.cimeSessionUser));
       }catch(_){}
     }
-    titles=Array.isArray(boot.titles)?boot.titles:[];
+    if(!Array.isArray(boot.titles))throw new Error('Resposta da biblioteca inválida.');
+    const received=boot.titles,unique=[...new Map(received.map(x=>[String(x.id),x])).values()];
+    const expected=Number(boot.stats?.total);
+    const incomplete=Number.isFinite(expected)&&expected>unique.length;
+    if(incomplete&&titles.length>unique.length){
+      showToast('Biblioteca incompleta na resposta. Mantendo os títulos já carregados.');
+      return;
+    }
+    titles=unique;
     populateGenreFilter();c5CommunityInit();
     if($('visionStatus'))$('visionStatus').textContent=boot.vision?.configured?`🟢 ${boot.vision.provider||'IA visual ativa'}`:'🟡 IA visual indisponível · OCR do aparelho como plano B';
     const s=boot.stats||{};
     if($('stats'))$('stats').innerHTML=`<div class="stat"><b>${s.total??titles.length}</b><span>TÍTULOS</span></div><div class="stat"><b>${s.watching??0}</b><span>ASSISTINDO</span></div><div class="stat"><b>${s.done??0}</b><span>CONCLUÍDOS</span></div><div class="stat"><b>${s.wanted??0}</b><span>QUERO ASSISTIR</span></div><div class="stat"><b>${s.episodes_watched??0}</b><span>EPISÓDIOS VISTOS</span></div><div class="stat"><b>${s.completion??0}%</b><span>PROGRESSO MÉDIO</span></div><div class="stat"><b>${s.average_rating??'—'}</b><span>⭐ NOTA MÉDIA</span></div><div class="stat"><b>${s.favorites??0}</b><span>❤️ FAVORITOS</span></div>`;
     if($('statsExtra'))$('statsExtra').innerHTML=`📺 ${s.episodes_total??0} episódios cadastrados · ⭐ Nota média ${s.average_rating??'não informada'} · ❤️ ${s.favorites??0} favoritos`;
-    saveLibraryCache();
+    if(!incomplete)saveLibraryCache();
     libraryVisible=12;
     cimeHideOfflineBanner();
     render();
+    if(incomplete)showToast('A resposta trouxe '+unique.length+' de '+expected+' títulos. Tente atualizar novamente.');
   }catch(e){
     console.error('[Cime] Falha ao carregar biblioteca:',e);
     if(window.__cimeOfflineCacheRestored){
