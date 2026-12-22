@@ -31,3 +31,9 @@ test('scripts inline compilam', () => {
     assert.doesNotThrow(() => new Function(match[2]));
   }
 });
+
+test('capturas priorizam títulos próximos ao ano', () => {
+  const headings = new Function(extract('cimeScreenHeadings') + ';return cimeScreenHeadings')();
+  assert.equal(headings(['Continuar', 'Amagami-san Chi no', 'Enmusubi', 'Comédia, Romance • 2024'])[0], 'Amagami-san Chi no Enmusubi');
+  assert.equal(headings(['Continuar', 'Orient', 'Fantasia histórica • 2021'])[0], 'Orient');
+});
