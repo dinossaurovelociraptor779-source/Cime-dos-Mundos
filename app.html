@@ -1811,7 +1811,8 @@ function cimeScreenHeadings(lines){
     const match=row.match(year);
     if(match&&match.index>0){
       const prefix=row.slice(0,match.index).replace(/[•·|–—,;:\s-]+$/g,'').trim();
-      if(prefix&&!((prefix.match(genre)||[]).length>=2))add(prefix);
+      const genrePrefix=/^(?:fantasia|aventura|a[cç][aã]o|com[eé]dia|drama|romance|mist[eé]rio|terror|fic[cç][aã]o|sci-fi|fantasy|adventure|action|comedy|horror|animation)(?:$|\s+(?:hist[oó]rica|cient[ií]fica|rom[aâ]ntica)$|[,•·])/i;
+      if(prefix&&!genrePrefix.test(prefix)&&!((prefix.match(genre)||[]).length>=2))add(prefix);
     }
     const before=[];
     for(let k=i-1;k>=0&&before.length<3;k--){
