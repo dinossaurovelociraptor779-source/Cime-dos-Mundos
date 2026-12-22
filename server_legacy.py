@@ -240,40 +240,53 @@ def _valid_ai_title(title):
 def _ocr_cache_key(image_bytes, mode="anchor"):
     return hashlib.sha256(("ocr:" + mode + ":").encode("utf-8") + image_bytes).hexdigest()
 
+# Cache transitório por instância. Reconhecer uma imagem não deve gravar no
+# SQLite e provocar o envio do snapshot inteiro ao armazenamento permanente.
+from collections import OrderedDict
+from threading import RLock
+from copy import deepcopy
+
+_RUNTIME_RECOGNITION_CACHE = OrderedDict()
+_RUNTIME_RECOGNITION_LOCK = RLock()
+_RUNTIME_RECOGNITION_LIMIT = 128
+
+def _recognition_cache_get(key, ttl):
+    with _RUNTIME_RECOGNITION_LOCK:
+        item = _RUNTIME_RECOGNITION_CACHE.get(key)
+        if item is None:
+            return None
+        created, data = item
+        if time.monotonic() - created >= ttl:
+            _RUNTIME_RECOGNITION_CACHE.pop(key, None)
+            return None
+        _RUNTIME_RECOGNITION_CACHE.move_to_end(key)
+        return deepcopy(data)
+
+def _recognition_cache_put(key, data):
+    with _RUNTIME_RECOGNITION_LOCK:
+        _RUNTIME_RECOGNITION_CACHE[key] = (time.monotonic(), deepcopy(data))
+        _RUNTIME_RECOGNITION_CACHE.move_to_end(key)
+        while len(_RUNTIME_RECOGNITION_CACHE) > _RUNTIME_RECOGNITION_LIMIT:
+            _RUNTIME_RECOGNITION_CACHE.popitem(last=False)
+
 def _ocr_cache_get(image_bytes, mode="anchor"):
-    key=_ocr_cache_key(image_bytes, mode)
-    try:
-        c=db(); row=c.execute("SELECT data,created_at FROM ocr_cache WHERE image_sha=? AND mode=?",(key,mode)).fetchone(); c.close()
-        if row and time.time()-float(row["created_at"]) < CACHE_TTL_SECONDS:
-            return json.loads(row["data"])
-    except Exception:
-        pass
-    return None
+    return _recognition_cache_get(_ocr_cache_key(image_bytes, mode), CACHE_TTL_SECONDS)
 
 def _ocr_cache_put(image_bytes, data, mode="anchor"):
-    try:
-        key=_ocr_cache_key(image_bytes, mode)
-        c=db(); c.execute("INSERT OR REPLACE INTO ocr_cache(image_sha,mode,data,created_at) VALUES(?,?,?,?)",(key,mode,json.dumps(data,ensure_ascii=False),time.time())); c.commit(); c.close()
-    except Exception:
-        pass
+    _recognition_cache_put(_ocr_cache_key(image_bytes, mode), data)
 
 def _vision_cache_key(image_bytes, mode="fast"):
-    return hashlib.sha256((mode + ":").encode("utf-8") + image_bytes).hexdigest()
+    return hashlib.sha256(("vision:" + mode + ":").encode("utf-8") + image_bytes).hexdigest()
 
 def _vision_cache_get(image_bytes, mode="fast"):
-    key=_vision_cache_key(image_bytes, mode)
-    try:
-        c=db(); row=c.execute("SELECT data,created_at FROM ai_vision_cache WHERE image_sha=?",(key,)).fetchone(); c.close()
-        if row and time.time()-float(row["created_at"]) < 30*24*60*60:
-            data=json.loads(row["data"]); data["cached"]=True; data["vision_mode"]=mode; return data
-    except Exception: pass
-    return None
+    data = _recognition_cache_get(_vision_cache_key(image_bytes, mode), 30 * 24 * 60 * 60)
+    if data is not None:
+        data["cached"] = True
+        data["vision_mode"] = mode
+    return data
 
-def _vision_cache_put(image_bytes,data, mode="fast"):
-    try:
-        key=_vision_cache_key(image_bytes, mode)
-        c=db(); c.execute("INSERT OR REPLACE INTO ai_vision_cache(image_sha,data,created_at) VALUES(?,?,?)",(key,json.dumps(data,ensure_ascii=False),time.time())); c.commit(); c.close()
-    except Exception: pass
+def _vision_cache_put(image_bytes, data, mode="fast"):
+    _recognition_cache_put(_vision_cache_key(image_bytes, mode), data)
 
 def _prepare_vision_views(image_bytes, deep=False):
     """Fast = uma única vista inteira. Deep = inteira + regiões de título/arco."""
@@ -284,7 +297,10 @@ def _prepare_vision_views(image_bytes, deep=False):
     if not deep:
         boxes=[("full",(0,0,w,h))]
     else:
-        boxes=[("full",(0,0,w,h)),("top",(0,0,w,max(1,int(h*0.38)))),("bottom",(0,int(h*0.58),w,h))]
+        boxes=[("full",(0,0,w,h)),
+               ("center",(int(w*.15),int(h*.15),max(int(w*.15)+1,int(w*.85)),max(int(h*.15)+1,int(h*.85)))),
+               ("top",(0,0,w,max(1,int(h*.42)))),
+               ("bottom",(0,int(h*.58),w,h))]
     views=[]
     for name,box in boxes:
         crop=image.crop(box)
@@ -467,7 +483,7 @@ def gemini_vision_analyze(image_bytes, ocr_hint="", deep=False):
             'com "title" e "confidence".'
         )
         if deep:
-            prompt+=" Faça uma segunda análise mais cuidadosa das três vistas da mesma imagem e compare as pistas entre elas."
+            prompt+=" Faça uma segunda análise mais cuidadosa das vistas da mesma imagem e compare as pistas entre elas."
         if ocr_hint:
             prompt+="\nTexto OCR auxiliar (pode conter erros; use apenas como pista): "+str(ocr_hint)[:1500]
         parts=[{"text":prompt}]
@@ -3161,6 +3177,15 @@ def canonical_title_from_text(text):
     if "wistoria" in words: return "Wistoria: Wand and Sword"
     return None
 
+def exact_ocr_identity(text):
+    aliases = {normalizar_texto(alias): title for alias, title in TITLE_ALIASES.items()
+               if len(normalizar_texto(alias)) >= 4}
+    for line in str(text or "").splitlines():
+        key = normalizar_texto(_strip_streaming_ui_terms(line))
+        if key in aliases:
+            return aliases[key]
+    return ""
+
 def infer_season_from_title_text(title_text, category="Anime"):
     """Resolve temporada/arco somente quando houver pista textual confiável."""
     n=normalizar_texto(title_text)
@@ -3333,19 +3358,13 @@ def clean_anime_candidates(text):
 def _cache_key(q): return normalizar_texto(q)
 
 def cache_get(q):
-    k=_cache_key(q)
-    try:
-        c=db(); row=c.execute("SELECT data,created_at FROM anime_cache WHERE query=?",(k,)).fetchone(); c.close()
-        if row and time.time()-float(row["created_at"])<CACHE_TTL_SECONDS: return json.loads(row["data"])
-    except Exception: pass
-    return None
+    key = _cache_key(q)
+    return _recognition_cache_get("catalog:" + key, CACHE_TTL_SECONDS) if key else None
 
-def cache_put(q,data):
-    k=_cache_key(q)
-    if not k: return
-    try:
-        c=db(); c.execute("CREATE TABLE IF NOT EXISTS anime_cache(query TEXT PRIMARY KEY,data TEXT NOT NULL,created_at REAL NOT NULL)"); c.execute("INSERT OR REPLACE INTO anime_cache VALUES(?,?,?)",(k,json.dumps(data,ensure_ascii=False),time.time())); c.commit(); c.close()
-    except Exception as e: print("Cache erro:",e)
+def cache_put(q, data):
+    key = _cache_key(q)
+    if key:
+        _recognition_cache_put("catalog:" + key, data)
 
 def kitsu_search(query, translate=True):
     """Busca anime no Kitsu. Não exige chave e funciona como terceiro fallback."""
@@ -5304,32 +5323,37 @@ class Handler(
                 # Isso permite corrigir uma hipótese visual incompatível com texto legível
                 # na própria tela (ex.: "Arte da Espada Online" = Sword Art Online).
                 anchor_text=read_image_anchor_text(body)
-                anchor_known_initial=canonical_title_from_text(anchor_text) or ""
+                # A igualdade com uma linha de OCR evita que uma semelhança
+                # parcial encerre a busca antes da análise visual.
+                anchor_known_initial=exact_ocr_identity(anchor_text)
+                trace_result={"recognized":False,"provider":"trace.moe","reason":"Busca ainda não necessária."}
                 if anchor_known_initial:
-                    # Texto inequívoco reconhecido por alias oficial: evita uma chamada
-                    # visual lenta que poderia substituir o título por uma obra aleatória.
                     vision={"configured":image_vision_configured(),"recognized":True,
                             "title":anchor_known_initial,"title_raw":anchor_known_initial,
                             "aliases":[],"category":"Anime","season":None,"season_title":"",
                             "arc":"","episode":None,"season_evidence":"",
-                            "confidence":0.98,"evidence":"Título oficial identificado pelo OCR-âncora e pelo dicionário de aliases.",
+                            "confidence":0.98,"evidence":"Título encontrado em uma linha de OCR.",
                             "alternatives":[],"provider":"OCR anchor","vision_mode":"ocr_anchor"}
-                elif image_vision_configured():
-                    # O OCR é uma pista auxiliar importante em capturas de streaming.
-                    vision=image_vision_analyze(body,anchor_text[:1800],False)
                 else:
-                    vision={"configured":False,"recognized":False,"title_raw":"","aliases":[],"category":"","season":None,"season_title":"","arc":"","confidence":0,"reason":"Nenhum provedor de IA visual configurado; será usado OCR + catálogo."}
-
-                # Sem chave de IA, ou quando a visão não reconhece, procura a cena
-                # no catálogo visual antes de executar OCR pesado no celular.
-                trace_result={"recognized":False,"provider":"trace.moe","reason":"A primeira visão já reconheceu o título."}
-                if not vision.get("recognized"):
-                    if is_trace_moe_screenshot_candidate(body):
-                        trace_result=trace_moe_identify(body)
-                    else:
-                        trace_result={"recognized":False,"provider":"trace.moe","skipped":True,"reason":"Imagem com proporção de capa/pôster; priorizando OCR e catálogo."}
-                    if trace_result.get("recognized"):
+                    # Em capturas de cena, consultar trace.moe e a visão em paralelo.
+                    # Um resultado visual forte evita a segunda chamada de IA.
+                    import concurrent.futures
+                    has_vision=image_vision_configured()
+                    use_trace=is_trace_moe_screenshot_candidate(body) or not has_vision
+                    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+                        trace_future=pool.submit(trace_moe_identify,body) if use_trace else None
+                        vision_future=pool.submit(image_vision_analyze,body,anchor_text[:1800],False) if has_vision else None
+                        vision=vision_future.result() if vision_future else {
+                            "configured":False,"recognized":False,"title_raw":"","aliases":[],
+                            "category":"","confidence":0,"reason":"Visão por IA não configurada."}
+                        if trace_future:
+                            trace_result=trace_future.result()
+                    if trace_result.get("recognized") and float(trace_result.get("confidence") or 0)>=0.90:
                         vision=trace_result
+                    elif not use_trace and not vision.get("recognized"):
+                        trace_result=trace_moe_identify(body)
+                        if trace_result.get("recognized"):
+                            vision=trace_result
                 # Não repete OCR: o passe-âncora já foi executado antes da visão.
                 # A etapa profunda usa o mesmo fallback multi-provedor do caminho rápido.
                 vconf=float(vision.get("confidence",0) or 0) if isinstance(vision,dict) else 0.0
@@ -5344,8 +5368,31 @@ class Handler(
                         deep_visual=True
                         vconf=float(vision.get("confidence",0) or 0)
 
+                web_candidates=[]
+                if (not vision.get("recognized") or float(vision.get("confidence") or 0) < 0.86) and os.getenv("GOOGLE_CLOUD_VISION_API_KEY", "").strip():
+                    from cime_visual_web import web_visual_candidates
+                    web_candidates=web_visual_candidates(
+                        _prepare_vision_image(body), os.getenv("GOOGLE_CLOUD_VISION_API_KEY", "").strip())
+                    # Só promover uma página com correspondência visual integral
+                    # quando o título também existir em um catálogo.
+                    for candidate in web_candidates[:2]:
+                        if not candidate.get("full_match"):
+                            continue
+                        try:
+                            found, match=smart_search_title(candidate["title"], [], candidate["category"], fast_mode=False)
+                            if not match or match.get("source")=="Reconhecimento local" or _title_match_score(candidate["title"],match)<95:
+                                continue
+                            vision={"configured":True,"recognized":True,"title":match.get("title") or candidate["title"],
+                                    "title_raw":match.get("title") or candidate["title"],"aliases":[],
+                                    "category":candidate["category"],"confidence":0.90,"season":None,
+                                    "season_title":"","arc":"","episode":None,"season_evidence":"",
+                                    "evidence":"Imagem correspondente em página de catálogo e título confirmado.",
+                                    "alternatives":[],"provider":"Google Cloud Vision","source_url":candidate["url"]}
+                            break
+                        except Exception:
+                            continue
                 fast_visual=bool(vision.get("recognized")) and float(vision.get("confidence",0) or 0)>=0.86
-                anchor_known = canonical_title_from_text(anchor_text) or ""
+                anchor_known = anchor_known_initial
                 if fast_visual:
                     ocr_candidates=[x for x in [vision.get("title_raw") or vision.get("title") or "", *(vision.get("aliases") or []), anchor_known, anchor_text] if str(x).strip()]
                 elif anchor_known:
@@ -5413,7 +5460,7 @@ class Handler(
                 candidatos = clean_candidates
                 canonical = clean_candidates[0] if clean_candidates else ""
                 strong_identity=bool(
-                    anchor_known_initial or known_from_ocr or
+                    anchor_known_initial or
                     (fast_visual and float(vision.get("confidence",0) or 0)>=0.94)
                 )
 
@@ -5606,7 +5653,7 @@ class Handler(
                 # a retornar um anime errado.
                 if combined_verify and combined_verify.get("found") and _valid_ai_title(combined_title):
                     final_title = combined_title
-                elif known_from_ocr and best and _title_match_score(known_from_ocr,best) >= 84:
+                elif anchor_known_initial and best and _title_match_score(anchor_known_initial,best) >= 84:
                     final_title = best.get("title") or known_from_ocr
                 elif best and float(best.get("_match_score", 0)) >= 84:
                     final_title = best.get("title") or final_title
@@ -5675,7 +5722,7 @@ class Handler(
                     identity_confidence = 0.93
                 elif combined_verify and combined_verify.get("found"):
                     identity_confidence = min(0.99, max(0.0, float(combined_verify.get("confidence",vconf) or vconf)))
-                elif known_from_ocr and final_match >= 84:
+                elif anchor_known_initial and final_match >= 84:
                     identity_confidence = min(0.98, max(vconf, final_match/100))
                 elif final_match >= 84:
                     identity_confidence = min(0.96, max(vconf, final_match/100))
