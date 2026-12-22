@@ -27,6 +27,11 @@ with tempfile.TemporaryDirectory() as data_dir:
         ("dim", "Platinum End", ["Platinum End"], 0.8, True),
         ("blur", "The Hidden Dungeon Only I Can Enter", ["The Hidden Dungeon", "Only I Can Enter"], 0.8, True),
         ("tilt", "Moonlit Harbor", ["Moonlit Harbor"], 0.8, False),
+        ("inline", "Harbor of Glass", ["Harbor of Glass"], 1, False),
+        ("metadata_first", "Winter Lantern", ["Winter Lantern"], 1, True),
+        ("no_year", "The Quiet Planet", ["The Quiet Planet"], 1, False),
+        ("three_lines", "Chronicles of the Silver Sky", ["Chronicles of", "the Silver", "Sky"], 1, True),
+        ("ui_noise", "Echoes of Dawn", ["Echoes of Dawn"], 1, False),
         ("no_title", "", [], 1, True),
         ("no_title", "", [], 1, False),
     ]
@@ -43,10 +48,19 @@ with tempfile.TemporaryDirectory() as data_dir:
         if lines:
             y = int(h * .55)
             draw.text((32, y-42), "Continuar", font=small, fill="#eeeeee")
+            if kind == "metadata_first":
+                draw.text((32, y), "Fantasia, Aventura • 2024", font=small, fill="#bfc7d4")
+                y += 35
             for line in lines:
-                draw.text((32, y), line, font=font, fill="#bdbdbd" if kind == "dim" else "white")
+                label = line + " • 2024" if kind == "inline" else line
+                draw.text((32, y), label, font=font, fill="#bdbdbd" if kind == "dim" else "white")
                 y += 47
-            draw.text((32, y+5), "Fantasia, Aventura • 2024", font=small, fill="#bfc7d4")
+            if kind == "ui_noise":
+                draw.text((32, y), "Continuar", font=small, fill="#eeeeee")
+                y += 27
+            if kind not in ("inline", "metadata_first"):
+                meta = "Fantasia, Aventura" if kind == "no_year" else "Fantasia, Aventura • 2024"
+                draw.text((32, y+5), meta, font=small, fill="#bfc7d4")
             draw.text((32, y+40), "Comentarios    Curtir    Favoritado", font=small, fill="#bfc7d4")
         if kind == "tilt":
             im = im.rotate(2, fillcolor="#101724")
