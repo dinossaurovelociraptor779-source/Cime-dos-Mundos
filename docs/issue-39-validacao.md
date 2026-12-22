@@ -24,3 +24,19 @@ Ainda é necessário testar no navegador com um PDF real do Tomato, os formatos 
 - Validar as rotas e a persistência quando o serviço estiver disponível.
 
 Nenhum banco foi acessado ou alterado durante estes testes. A publicação em produção permanece pendente de validação.
+
+## Reconhecimento visual e desempenho
+
+- Capturas de cenas consultam trace.moe e a visão em paralelo quando há um provedor visual disponível. O OCR só encerra a primeira etapa quando encontra uma linha que corresponde a um alias conhecido.
+- A análise profunda inclui recortes do centro, topo e base. A busca visual na web é opcional e requer `GOOGLE_CLOUD_VISION_API_KEY` configurada. O serviço recebe a imagem quando a identificação permanece incerta e pode gerar cobrança conforme o plano contratado.
+- A busca web só promove correspondências integrais de páginas de catálogos com título confirmado. A ausência de correspondência mantém a identificação em aberto.
+- Caches de OCR, visão e pesquisa de catálogo passaram a ser temporários por instância. Isso evita gravar esses caches no SQLite e enviar o snapshot por causa dessas operações.
+- O modo “Uma obra” evita o OCR adicional do navegador quando o servidor já confirmou a identificação. O modo de catálogo continua disponível.
+
+## Testes automatizados
+
+O [workflow da branch](https://github.com/dinossaurovelociraptor779-source/Cime-dos-Mundos/actions/runs/51139948598) concluiu a compilação Python e os testes Python e JavaScript com sucesso. As chamadas externas dos testes de busca visual são simuladas.
+
+Faltam testes com fotos reais de animes, séries e pôsteres, medição de latência e validação da biblioteca e do salvamento na prévia. A precisão depende da imagem, dos catálogos e dos provedores disponíveis. Nenhuma identificação é garantida.
+
+Não houve acesso ao Neon nem publicação manual em produção.
