@@ -1792,28 +1792,41 @@ function renderCatalogScan(scan){
 function cimeScreenHeadings(lines){
   const result=[],seen=new Set();
   const clean=value=>String(value||'').replace(/(\p{L})\s+\|\s+(\p{L})/gu,'$1 I $2').replace(/\s+/g,' ').trim();
-  const plausible=value=>{
-    const words=value.split(/\s+/);
-    return value.length>=4&&value.length<=90&&words.length<=12&&
-      /[\p{L}]/u.test(value)&&!/[.!…]$/.test(value)&&
-      !/^(?:continuar|assistir|baixar|coment[aá]rios|curtir|favoritado|trailer|temporada|season|epis[oó]dio|episode|netflix|crunchyroll|detalhes|avalia[cç][aã]o)(?:\s|$)/i.test(value);
-  };
+  const ui=value=>/^(?:continuar|assistir|baixar|coment[aá]rios|curtir|favoritado|trailer|temporada|season|epis[oó]dio|episode|netflix|crunchyroll|detalhes|avalia[cç][aã]o)(?:\s|$)/i.test(value);
+  const plausible=value=>value.length>=3&&value.length<=90&&value.split(/\s+/).length<=12&&
+      /\p{L}/u.test(value)&&!/[.!…]$/.test(value)&&!ui(value)&&!/^\d/.test(value);
   const add=value=>{
+    value=clean(value);
     if(!plausible(value))return;
     const key=value.toLocaleLowerCase('pt-BR');
     if(!seen.has(key)){seen.add(key);result.push(value);}
   };
-  const rows=lines.map(clean).filter(Boolean);
-  for(let i=1;i<rows.length;i++){
-    // Ano acompanhado por gêneros, duração ou indicadores de episódios.
-    if(!/\b(?:19|20)\d{2}\b/.test(rows[i])||rows[i].length>110)continue;
-    const previous=rows.slice(Math.max(0,i-3),i).filter(x=>! /^(?:continuar|assistir|netflix|trailer)$/i.test(x));
-    if(previous.length>=2&&/:$/.test(previous[previous.length-2]))add(previous.slice(-2).join(' '));
-    if(previous.length>=2&&previous[previous.length-1].length<42&&previous[previous.length-2].length<50){
-      add(previous.slice(-2).join(' '));
+  const year=/\b(?:19|20)\d{2}\b/;
+  const genre=/\b(?:fantasia|aventura|a[cç][aã]o|com[eé]dia|drama|romance|mist[eé]rio|terror|fic[cç][aã]o|sci-fi|fantasy|adventure|action|comedy|horror|animation|romantic|slice of life)\b/gi;
+  const metadata=value=>year.test(value)||((value.match(genre)||[]).length>=2&&value.length<=100);
+  const rows=lines.map(clean).filter(x=>x&&!ui(x));
+  for(let i=0;i<rows.length;i++){
+    const row=rows[i];
+    if(!metadata(row)||row.length>110)continue;
+    const match=row.match(year);
+    if(match&&match.index>0){
+      const prefix=row.slice(0,match.index).replace(/[•·|–—,;:\s-]+$/g,'').trim();
+      if(prefix&&!((prefix.match(genre)||[]).length>=2))add(prefix);
     }
-    if(previous.length)add(previous[previous.length-1]);
-    if(previous.length>=2)add(previous[previous.length-2]);
+    const before=[];
+    for(let k=i-1;k>=0&&before.length<3;k--){
+      if(metadata(rows[k])||!plausible(rows[k]))break;
+      before.unshift(rows[k]);
+    }
+    for(let count=before.length;count>=1;count--)add(before.slice(-count).join(' '));
+    if(!before.length){
+      const after=[];
+      for(let k=i+1;k<rows.length&&after.length<3;k++){
+        if(metadata(rows[k])||!plausible(rows[k]))break;
+        after.push(rows[k]);
+      }
+      for(let count=1;count<=after.length;count++)add(after.slice(0,count).join(' '));
+    }
   }
   return result.slice(0,6);
 }
