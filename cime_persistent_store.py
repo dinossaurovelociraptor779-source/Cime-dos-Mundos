@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
+import time
 import os
 import shutil
 import sqlite3
@@ -33,6 +35,9 @@ MAX_UNPACKED_BYTES = 512 * 1024 * 1024
 _LOCAL_LOCK = threading.RLock()
 _LOADED_VERSION: int | None = None
 _DATA_DIR_HYDRATED = False
+_TABLE_READY = False
+_DB_RETRY_AT = 0.0
+_DB_RETRY_ERROR = None
 
 
 class PersistentStoreError(RuntimeError):
@@ -49,6 +54,84 @@ class PersistentStoreError(RuntimeError):
         self.code = code or type(self).code
         # Only safe, non-secret connection metadata is exposed by the health route.
         self.diagnostic = diagnostic
+
+
+def _database_error(exc: Exception) -> PersistentStoreError:
+    """Translate provider failures into stable, non-sensitive application codes."""
+    if isinstance(exc, PersistentStoreError):
+        return exc
+    category = _connection_error_category(exc)
+    if category == "quota_exceeded":
+        return PersistentStoreError(
+            "O Neon atingiu o limite de transferência do plano gratuito.",
+            diagnostic={"reason": "provider_quota_exceeded", "provider": "Neon"},
+            code="CIME_DATABASE_QUOTA_EXCEEDED",
+        )
+    codes = {
+        "timeout": "CIME_DATABASE_TIMEOUT",
+        "authentication": "CIME_DATABASE_AUTH_FAILED",
+        "dns": "CIME_DATABASE_CONNECTION_FAILED",
+        "network": "CIME_DATABASE_CONNECTION_FAILED",
+        "network_address": "CIME_DATABASE_CONNECTION_FAILED",
+        "connection_refused": "CIME_DATABASE_CONNECTION_FAILED",
+        "tls": "CIME_DATABASE_CONNECTION_FAILED",
+    }
+    return PersistentStoreError(
+        "O armazenamento permanente do Cime está indisponível.",
+        diagnostic={"reason": category},
+        code=codes.get(category, "CIME_PERSISTENCE_UNAVAILABLE"),
+    )
+
+
+def _remember_temporary_failure(exc: PersistentStoreError) -> None:
+    global _DB_RETRY_AT, _DB_RETRY_ERROR
+    delays = {
+        "CIME_DATABASE_QUOTA_EXCEEDED": 60,
+        "CIME_DATABASE_CONNECTION_FAILED": 10,
+        "CIME_DATABASE_TIMEOUT": 10,
+    }
+    delay = delays.get(exc.code)
+    if delay:
+        _DB_RETRY_AT = time.monotonic() + delay
+        _DB_RETRY_ERROR = exc
+
+
+def _open_store_connection():
+    """Limit repeated attempts within this instance; retry after the cooldown."""
+    global _DB_RETRY_AT, _DB_RETRY_ERROR
+    with _LOCAL_LOCK:
+        if _DB_RETRY_ERROR is not None and time.monotonic() < _DB_RETRY_AT:
+            raise PersistentStoreError(
+                str(_DB_RETRY_ERROR), diagnostic=_DB_RETRY_ERROR.diagnostic,
+                code=_DB_RETRY_ERROR.code,
+            )
+        try:
+            conn = _connect()
+        except PersistentStoreError as exc:
+            # Existing connection diagnostics can classify multiple attempts.
+            attempts = (exc.diagnostic or {}).get("attempts", [])
+            categories = {item.get("category") for item in attempts if isinstance(item, dict)}
+            if exc.code == "CIME_PERSISTENCE_UNAVAILABLE":
+                if "timeout" in categories:
+                    exc = PersistentStoreError(str(exc), diagnostic={"reason": "timeout"}, code="CIME_DATABASE_TIMEOUT")
+                elif "authentication" in categories:
+                    exc = PersistentStoreError(str(exc), diagnostic={"reason": "authentication"}, code="CIME_DATABASE_AUTH_FAILED")
+                elif categories.intersection({"dns", "network", "network_address", "connection_refused", "tls"}):
+                    exc = PersistentStoreError(str(exc), diagnostic={"reason": "connection_failed"}, code="CIME_DATABASE_CONNECTION_FAILED")
+            _remember_temporary_failure(exc)
+            raise exc
+        except Exception as exc:
+            error = _database_error(exc)
+            _remember_temporary_failure(error)
+            raise error from exc
+        _DB_RETRY_AT = 0.0
+        _DB_RETRY_ERROR = None
+        return conn
+
+
+def _transfer_log(metrics: dict) -> None:
+    # Payload bytes exclude protocol overhead and do not replace Neon billing metrics.
+    print("cime_persistence " + json.dumps(metrics, separators=(",", ":")), flush=True)
 
 
 class _DiscardWriter:
@@ -96,6 +179,7 @@ class RequestStore:
         self.snapshot_exists = bool(snapshot_exists)
         self.saved = False
         self.aborted = False
+        self.metrics = {"operation": "write" if write else "read", "download_bytes": 0, "upload_attempt_bytes": 0, "upload_confirmed_bytes": 0, "download_count": 0, "upload_count": 0}
         # Capture after restoring the shared snapshot and before the request runs.
         self.initial_fingerprint = _data_dir_fingerprint()
 
@@ -108,11 +192,15 @@ class RequestStore:
         if self.snapshot_exists and _data_dir_fingerprint() == self.initial_fingerprint:
             self.saved = True
             return self.version
+        started = time.monotonic()
         payload = _pack_data_dir()
+        self.metrics["pack_ms"] = round((time.monotonic() - started) * 1000)
         if len(payload) > MAX_SNAPSHOT_BYTES:
             raise PersistentStoreError(
                 "O conjunto de dados do Cime ultrapassou o limite seguro do snapshot."
             )
+        self.metrics["upload_attempt_bytes"] += len(payload)
+        self.metrics["upload_count"] += 1
         self.cursor.execute(
             """
             INSERT INTO public.cime_runtime_snapshot
@@ -127,6 +215,7 @@ class RequestStore:
             (payload,),
         )
         row = self.cursor.fetchone()
+        self.metrics["upload_confirmed_bytes"] += len(payload)
         version = int(row[0]) if row else int(_LOADED_VERSION or 0) + 1
         _LOADED_VERSION = version
         _DATA_DIR_HYDRATED = True
@@ -138,21 +227,38 @@ class RequestStore:
 
     def attach_response(self, handler) -> None:
         """Save before HTTP headers reach the client, so success means persisted."""
+        global _DATA_DIR_HYDRATED
+        handler._cime_snapshot_version = self.version
         original_end_headers = handler.end_headers
+        original_send_response = handler.send_response
+        response_status = [200]
+
+        def track_response(code, *args, **kwargs):
+            response_status[0] = int(code)
+            return original_send_response(code, *args, **kwargs)
 
         def guarded_end_headers():
+            global _DATA_DIR_HYDRATED
+            if self.write and response_status[0] >= 400 and not self.saved:
+                # Restore from the durable copy on the next request if it changed.
+                if _data_dir_fingerprint() != self.initial_fingerprint:
+                    _DATA_DIR_HYDRATED = False
+                self.aborted = True
             if self.write and not self.saved and not self.aborted:
                 try:
                     self.save()
-                except Exception:
+                except Exception as exc:
                     self.aborted = True
+                    _DATA_DIR_HYDRATED = False
+                    error = _database_error(exc)
+                    _remember_temporary_failure(error)
                     try:
                         handler._headers_buffer = []
-                        body = (
-                            b'{"ok":false,"error":"Nao foi possivel gravar os dados '
-                            b'de forma permanente. Tente novamente.",'
-                            b'"code":"CIME_PERSISTENCE_SAVE_FAILED"}'
-                        )
+                        body = json.dumps({
+                            "ok": False,
+                            "error": "Não foi possível salvar a alteração no banco permanente.",
+                            "code": error.code if error.code != "CIME_PERSISTENCE_UNAVAILABLE" else "CIME_PERSISTENCE_SAVE_FAILED",
+                        }, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
                         handler.send_response(503)
                         handler.send_header("Content-Type", "application/json; charset=utf-8")
                         handler.send_header("Cache-Control", "no-store")
@@ -165,6 +271,7 @@ class RequestStore:
                     return
             return original_end_headers()
 
+        handler.send_response = track_response
         handler.end_headers = guarded_end_headers
 
 
@@ -446,7 +553,7 @@ def _pack_data_dir() -> bytes:
 
 def check_persistence_status() -> dict:
     """Check Neon connectivity and snapshot metadata without downloading the snapshot."""
-    conn = _connect()
+    conn = _open_store_connection()
     cursor = conn.cursor()
     try:
         try:
@@ -469,13 +576,9 @@ def check_persistence_status() -> dict:
                     "snapshot_exists": False,
                     "snapshot_version": 0,
                 }
-            raise PersistentStoreError(
-                "Não foi possível consultar o estado do snapshot permanente do Cime.",
-                diagnostic={
-                    "reason": "snapshot_metadata_query_failed",
-                    "error_type": type(exc).__name__,
-                },
-            ) from exc
+            error = _database_error(exc)
+            _remember_temporary_failure(error)
+            raise error from exc
     finally:
         try:
             cursor.close()
@@ -490,21 +593,26 @@ def check_persistence_status() -> dict:
 @contextlib.contextmanager
 def request_context(write: bool = False) -> Iterator[RequestStore | None]:
     """Acquire the cross-instance lock and hydrate the local SQLite directory."""
-    global _LOADED_VERSION, _DATA_DIR_HYDRATED
+    global _LOADED_VERSION, _DATA_DIR_HYDRATED, _TABLE_READY
     if str(os.getenv("CIME_DEPLOYMENT", "")).lower() != "vercel":
         yield None
         return
 
     with _LOCAL_LOCK:
-        conn = _connect()
+        started = time.monotonic()
+        conn = _open_store_connection()
         cursor = conn.cursor()
         locked = False
+        store = None
+        metrics = {"operation": "write" if write else "read", "download_bytes": 0, "upload_attempt_bytes": 0, "upload_confirmed_bytes": 0, "download_count": 0, "upload_count": 0}
         try:
             try:
                 cursor.execute("SET statement_timeout = '45000ms'")
                 cursor.execute("SELECT pg_advisory_lock(%s)", (LOCK_KEY,))
                 locked = True
-                cursor.execute(TABLE_SQL)
+                if not _TABLE_READY:
+                    cursor.execute(TABLE_SQL)
+                    _TABLE_READY = True
                 # Read the small version field first. The snapshot can contain
                 # the entire user library and media, so downloading its BYTEA on
                 # every request wastes Neon network-transfer quota.
@@ -530,7 +638,10 @@ def request_context(write: bool = False) -> Iterator[RequestStore | None]:
                             raise PersistentStoreError(
                                 "O snapshot permanente do Cime mudou durante a leitura."
                             )
-                        _restore_data_dir(bytes(payload_row[0]))
+                        payload = bytes(payload_row[0])
+                        metrics["download_count"] += 1
+                        metrics["download_bytes"] += len(payload)
+                        _restore_data_dir(payload)
                         _DATA_DIR_HYDRATED = True
                     _LOADED_VERSION = remote_version
                 else:
@@ -540,13 +651,18 @@ def request_context(write: bool = False) -> Iterator[RequestStore | None]:
             except PersistentStoreError:
                 raise
             except Exception as exc:
-                raise PersistentStoreError(
-                    "O banco permanente do Cime não respondeu corretamente."
-                ) from exc
+                error = _database_error(exc)
+                _remember_temporary_failure(error)
+                raise error from exc
 
             store = RequestStore(conn, cursor, write, remote_version, exists)
+            store.metrics.update(metrics)
             yield store
         finally:
+            if store is not None:
+                metrics = store.metrics
+            metrics["elapsed_ms"] = round((time.monotonic() - started) * 1000)
+            _transfer_log(metrics)
             if locked:
                 try:
                     cursor.execute("SELECT pg_advisory_unlock(%s)", (LOCK_KEY,))

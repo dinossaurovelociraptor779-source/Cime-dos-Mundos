@@ -735,8 +735,9 @@ class Gateway(BaseHTTPRequestHandler):
             if not u: return
             uid=int(u['id'])
             now_m=time.monotonic()
+            cache_key=(uid,getattr(self,"_cime_snapshot_version",None))
             with _BOOTSTRAP_CACHE_LOCK:
-                hit=_BOOTSTRAP_CACHE.get(uid)
+                hit=_BOOTSTRAP_CACHE.get(cache_key)
                 if hit and (now_m-hit[0]) < _BOOTSTRAP_TTL:
                     return self.send_json(hit[1])
             # One round-trip for the first library paint. This replaces three/four
@@ -749,7 +750,7 @@ class Gateway(BaseHTTPRequestHandler):
             vision={'configured':vision_configured,'provider':vision_provider}
             payload={'version':'5.0','user':{'id':u['id'],'email':u['email'],'display_name':u['display_name'],'role':u['role'],'provider':u['provider']},'titles':titles,'stats':stats,'watch_rate':rate,'vision':vision}
             with _BOOTSTRAP_CACHE_LOCK:
-                _BOOTSTRAP_CACHE[uid]=(time.monotonic(),payload)
+                _BOOTSTRAP_CACHE[cache_key]=(time.monotonic(),payload)
                 if len(_BOOTSTRAP_CACHE)>24:
                     oldest=min(_BOOTSTRAP_CACHE.items(), key=lambda kv:kv[1][0])[0]
                     _BOOTSTRAP_CACHE.pop(oldest,None)
