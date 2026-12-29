@@ -6,6 +6,7 @@ _READ_POSTS = frozenset({
     "/api/anime/catalog-batch",
     "/api/anime/search",
     "/api/vision/analyze",
+    "/api/vision/identify",
 })
 _GET_WRITES = frozenset({
     "/api/auth/status",

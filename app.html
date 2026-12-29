@@ -451,6 +451,9 @@ html,body{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 #coverFraming:not([hidden]){display:grid;gap:8px}
 #coverFraming label{display:grid;grid-template-columns:120px 1fr;align-items:center}
 </style>
+<style>#cimeRegionPanel[hidden],#cimeRegionCancel[hidden]{display:none!important}</style>
+<script src="/cime_screen_titles.js"></script>
+<script src="/cime_image_regions.js"></script>
 </head>
 <body style="padding-top:48px"><div id="c5bar" style="position:fixed;top:0;left:0;right:0;z-index:20000;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:8px 12px;background:#0b1019eb;border-bottom:1px solid #ffffff12;font:13px system-ui"><span id="c5user">Conta</span><button id="c5MissingFields" type="button" title="Ver campos que ainda faltam preencher" style="padding:7px 9px;border-radius:9px;background:#332817;color:#fde68a;border:1px solid #6b4b20">⚠️ Pendências</button><button onclick="c5openGroups()" style="padding:7px 9px;border-radius:9px;background:#192235;color:#fff;border:1px solid #30405b">👥 Grupos</button><button onclick="c5feedback()" style="padding:7px 9px;border-radius:9px;background:#192235;color:#fff;border:1px solid #30405b">🐞 Feedback</button><button onclick="cimeLogout()" style="padding:7px 9px;border-radius:9px;background:#192235;color:#fff;border:1px solid #30405b">Sair</button></div><script>let lastUploadAsset=null;
 try{
@@ -609,7 +612,7 @@ async function c5me(){try{const d=window.cimeSessionUser;if(d){document.getEleme
 <div class="import-safety"><span>🛡️</span><div><b>Importação segura</b><div>O Cime não apaga sua biblioteca. Repetidos são ignorados e as temporadas são organizadas automaticamente.</div></div></div>
 <div id="historyImportMsg" class="note import-message" aria-live="polite">Selecione um arquivo para começar.</div>
 <div id="importHistoryList" class="panel-box history-import-list"><div class="muted">Nenhum histórico importado nesta conta.</div></div></div>
-<div class="actions import-actions"><button class="btn primary" id="doHistoryImport">🚀 Validar, importar e organizar tudo</button></div></div></dialog><dialog id="imageDlg"><div class="modal"><h2>📷 Identificar por imagem</h2><p class="muted">Envie uma imagem de um anime, série ou filme. O Cime tenta reconhecer a obra e encontrar a capa, os gêneros e os detalhes automaticamente.</p><div id="visionStatus" class="note">🔎 Verificando IA Visual...</div><div class="upload-area" id="uploadArea">📷<br><br><b>Clique para escolher uma imagem</b><br><span class="muted">PNG, JPG ou WEBP</span></div><input type="file" id="imageInput" accept="image/*" hidden><label class="field" style="margin-top:10px">Modo de identificação<select id="visionMode"><option value="auto">Automático</option><option value="single">Uma obra · mais rápido</option><option value="catalog">Catálogo com vários títulos</option></select></label><img id="preview" class="preview"><div id="ocrStatus"></div><div id="results"></div><div id="animeDetails"></div><div class="actions"><button class="btn" id="closeImage">Fechar</button></div></div></dialog>
+<div class="actions import-actions"><button class="btn primary" id="doHistoryImport">🚀 Validar, importar e organizar tudo</button></div></div></dialog><dialog id="imageDlg"><div class="modal"><h2>📷 Identificar por imagem</h2><p class="muted">Envie uma imagem de um anime, série ou filme. O Cime tenta reconhecer a obra e encontrar a capa, os gêneros e os detalhes automaticamente.</p><div id="visionStatus" class="note">🔎 Verificando IA Visual...</div><div class="upload-area" id="uploadArea">📷<br><br><b>Clique para escolher uma imagem</b><br><span class="muted">PNG, JPG ou WEBP</span></div><input type="file" id="imageInput" accept="image/*" hidden><label class="field" style="margin-top:10px">Modo de identificação<select id="visionMode"><option value="auto">Automático</option><option value="single">Uma obra · mais rápido</option><option value="catalog">Catálogo com vários títulos</option><option value="regions">Selecionar várias áreas</option></select></label><img id="preview" class="preview"><section id="cimeRegionPanel" class="panel-box" hidden><p>Selecione cada capa na imagem. Você também pode dividir a imagem em partes iguais.</p><canvas id="cimeRegionCanvas" style="display:block;width:100%;height:auto;max-width:800px;touch-action:none;border:1px solid #65748a;border-radius:8px" aria-label="Imagem para seleção de áreas"></canvas><div class="actions" style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn" type="button" data-cime-region-grid="cols">2 lado a lado</button><button class="btn" type="button" data-cime-region-grid="rows">2 em cima e embaixo</button><button class="btn" type="button" data-cime-region-grid="grid">4 áreas</button><button class="btn" type="button" id="cimeRegionClear">Limpar áreas</button></div><div id="cimeRegionList" class="actions" style="display:flex;gap:6px;flex-wrap:wrap"></div><button class="btn primary" type="button" id="cimeRegionRun" disabled>Identificar áreas</button><button class="btn" type="button" id="cimeRegionCancel" hidden>Interromper</button><p id="cimeRegionStatus" role="status"></p><div id="cimeRegionResults"></div></section><div id="ocrStatus"></div><div id="results"></div><div id="animeDetails"></div><div class="actions"><button class="btn" id="closeImage">Fechar</button></div></div></dialog>
 
 <script>(async function(){
   const q=new URLSearchParams(location.search);
@@ -1096,7 +1099,7 @@ function saveLibraryCache(){
 const cimeGetCache=new Map(),cimeGetInflight=new Map();
 let cimeDatabaseState=null,cimeLastProbeAt=0,cimeProbeFailures=0,cimeRetryTimer=null;
 const CIME_DATABASE_RETRY_MS=60000;
-function cimeIsReadOnlyPost(url){return /^\/api\/(?:anime\/(?:catalog-batch|search)|vision\/analyze)(?:\?|$)/.test(String(url));}
+function cimeIsReadOnlyPost(url){return /^\/api\/(?:anime\/(?:catalog-batch|search)|vision\/(?:analyze|identify))(?:\?|$)/.test(String(url));}
 function cimeMarkDatabaseUnavailable(code){
   const reasons={CIME_DATABASE_QUOTA_EXCEEDED:'neon_quota',CIME_DATABASE_CONNECTION_FAILED:'api_unavailable',CIME_DATABASE_TIMEOUT:'api_unavailable',CIME_DATABASE_AUTH_FAILED:'api_unavailable',CIME_PERSISTENCE_UNAVAILABLE:'api_unavailable'};
   if(!reasons[code])return;
@@ -1131,7 +1134,7 @@ async function api(url,opt={}){
   const controller=opt.signal?null:new AbortController();
   const isCatalogLookup=/\/api\/anime\/catalog-batch(?:\?|$)/.test(url);
   const isSingleTitleLookup=/\/api\/anime\/search(?:\?|$)/.test(url);
-  const timeoutMs=isCatalogLookup?52000:isSingleTitleLookup?42000:((method==='POST'&&/\/api\/(?:upload|vision\/analyze|import\/history)(?:\?|$)/.test(url))||(method==='GET'&&/\/api\/library\/(?:covers|enrich)(?:\?|$)/.test(url))?55000:20000);
+  const timeoutMs=isCatalogLookup?52000:isSingleTitleLookup?42000:((method==='POST'&&/\/api\/(?:upload|vision\/(?:analyze|identify)|import\/history)(?:\?|$)/.test(url))||(method==='GET'&&/\/api\/library\/(?:covers|enrich)(?:\?|$)/.test(url))?55000:20000);
   const timer=controller?setTimeout(()=>controller.abort(new DOMException('A consulta ao catálogo excedeu o limite de tempo. Tente novamente com uma imagem mais nítida.','TimeoutError')),timeoutMs):null;
   const request={...opt}; if(controller) request.signal=controller.signal;
   const p=fetch(cimeApiUrl(url),request).then(async r=>{
@@ -1872,12 +1875,13 @@ async function cimeBrowserImageOcr(file,onProgress,options={}){
 
 
 function renderCatalogScan(scan){
-  const platform=scan?.isNetflix?'Netflix':'Crunchyroll';
+  const platform=scan?.isNetflix?'Netflix':scan?.isCrunchyroll?'Crunchyroll':'catálogo';
+  const sourceLabel=platform==='catálogo'?'de catálogo':'da '+platform;
   const items=Array.isArray(scan?.multiResults)?scan.multiResults:[];
   const unmatched=Array.isArray(scan?.unmatchedTitles)?scan.unmatchedTitles:[];
   window.__cimeCrunchyrollResults=items;
   const coverageNote=platform==='Netflix'&&scan?.tmdb_configured===false?'<div class="note">⚠️ A busca de animes e séries está ativa. Para ampliar a identificação de <b>filmes</b> e obter suas capas/metadados oficiais, falta configurar a credencial TMDB no servidor.</div>':'';
-  $('ocrStatus').innerHTML='<div class="note ok">🎬 Captura da '+platform+' lida. O Cime encontrou <b>'+items.length+' obra(s)</b> no catálogo.</div><div class="note">'+(platform==='Crunchyroll'?'O título principal foi priorizado; menus, legendas e nomes dos episódios foram ignorados.':'Os títulos visíveis foram separados e pesquisados individualmente.')+'</div>'+coverageNote;
+  $('ocrStatus').innerHTML='<div class="note ok">🎬 Captura '+sourceLabel+' lida. O Cime encontrou <b>'+items.length+' obra(s)</b> no catálogo.</div><div class="note">'+(items.length===1&&platform==='Crunchyroll'?'Confira o título principal e os detalhes antes de adicionar.':'Os títulos visíveis foram separados e pesquisados individualmente.')+'</div>'+coverageNote;
   const cards=items.map((item,index)=>
     '<div class="result '+(index===0?'primary-result':'')+'" data-cr-item="'+index+'">'+
       '<div class="result-title">'+(index===0?'🎯 ':'🎬 ')+esc(displayTitleOf(item))+'</div>'+
@@ -1892,7 +1896,7 @@ function renderCatalogScan(scan){
       '<div class="muted" style="margin-top:7px">Toque para conferir os dados e adicionar à biblioteca.</div>'+
     '</div>'
   ).join('');
-  const unmatchedHtml=unmatched.length&&platform!=='Crunchyroll'
+  const unmatchedHtml=unmatched.length
     ?'<div class="panel-box"><b>Títulos sem correspondência segura</b><div class="muted" style="margin-top:6px">'+unmatched.slice(0,6).map(value=>'<div>• '+esc(value)+'</div>').join('')+'</div></div>'
     :'';
   $('results').innerHTML=(items.length?'<h3 class="section-title">Obras encontradas na captura ('+items.length+')</h3><div class="result-list">'+cards+'</div>':'<div class="note danger">Nenhuma obra da captura teve correspondência segura no catálogo.</div>')+unmatchedHtml;
@@ -1953,7 +1957,10 @@ async function cimeBrowserOcrSearch(file,onProgress,options={}){
   const netflixCueCount=netflixCues.filter(pattern=>pattern.test(text)).length;
   const isCrunchyroll=/crunchyroll/i.test(text)||crunchCueCount>=2;
   const isNetflix=/netflix/i.test(text)||(!isCrunchyroll&&netflixCueCount>=2);
-  const isCatalog=isCrunchyroll||isNetflix;
+  const screenGroups=typeof cimeScreenTitleGroups==='function'?cimeScreenTitleGroups(text.split(/\r?\n/)):[];
+  const isMultiScreen=screenGroups.length>=2;
+  const singleCrunchyrollHero=isCrunchyroll&&!isMultiScreen&&crunchCueCount<2&&!options.forceCatalog;
+  const isCatalog=isCrunchyroll||isNetflix||isMultiScreen||options.forceCatalog===true;
   const seasonHintMatch=text.match(/\b(?:season|temporada|s)\s*0*(\d{1,2}|[ivxl]{1,5})\b/i);
   let seasonHint=null;
   if(seasonHintMatch){const raw=seasonHintMatch[1].toLowerCase().replace(/[l]/g,'i');const roman={i:1,ii:2,iii:3,iv:4,v:5,vi:6,vii:7,viii:8,ix:9,x:10};const parsed=/^\d+$/.test(raw)?Number(raw):(roman[raw]||0);if(parsed>0)seasonHint=parsed;}
@@ -1987,7 +1994,7 @@ async function cimeBrowserOcrSearch(file,onProgress,options={}){
   const headings=isCatalog?[]:cimeScreenHeadings(rawLines);
   const candidates=[...headings];
   let crunchyrollHeroTitle='';
-  if(isCrunchyroll){
+  if(singleCrunchyrollHero){
     const explicit=rawLines.find(line=>/^s\s*\d{1,2}\s*[:：-]\s*/i.test(line));
     const cleanHero=value=>String(value||'').replace(/^s\s*\d{1,2}\s*[:：-]\s*/i,'').replace(/\s+/g,' ').trim();
     const plausible=value=>{
@@ -2060,7 +2067,7 @@ async function cimeBrowserOcrSearch(file,onProgress,options={}){
     }
   }
   const seen=new Set(),queries=[];
-  if(isCrunchyroll&&crunchyrollHeroTitle){
+  if(singleCrunchyrollHero&&crunchyrollHeroTitle){
     candidates.sort((a,b)=>a===crunchyrollHeroTitle?-1:(b===crunchyrollHeroTitle?1:scoreLine(b)-scoreLine(a)));
   }else if(!isCrunchyroll){
     candidates.sort((a,b)=>{
@@ -2069,8 +2076,13 @@ async function cimeBrowserOcrSearch(file,onProgress,options={}){
       return scoreLine(b)-scoreLine(a);
     });
   }
-  const maxQueries=isCrunchyroll?1:(isNetflix?10:9);
-  if(isCrunchyroll&&!crunchyrollHeroTitle)return {text,results:[],multiResults:[],detectedTitles:[],unmatchedTitles:[],query:'',isCrunchyroll,isNetflix,isCatalog,lookupErrors:[]};
+  const maxQueries=singleCrunchyrollHero?1:(isCatalog?12:9);
+  if(isMultiScreen&&!singleCrunchyrollHero){
+    const grouped=screenGroups.map(group=>group[0]);
+    for(let n=1;n<3;n++)for(const group of screenGroups)if(group[n])grouped.push(group[n]);
+    candidates.unshift(...grouped);
+  }
+  if(singleCrunchyrollHero&&!crunchyrollHeroTitle)return {text,results:[],multiResults:[],detectedTitles:[],unmatchedTitles:[],query:'',isCrunchyroll,isNetflix,isCatalog,lookupErrors:[]};
   for(const candidate of candidates){
     const key=candidate.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
     if(!key||seen.has(key)||ignored.test(candidate)||scoreLine(candidate)<8)continue;
@@ -2087,8 +2099,8 @@ async function cimeBrowserOcrSearch(file,onProgress,options={}){
   let selectedQuery='',selectedIndex=Infinity;
   if(isCatalog){
     try{
-      if(typeof onProgress==='function')onProgress((isNetflix?'Reconhecendo os títulos visíveis na Netflix':'Reconhecendo os títulos visíveis na Crunchyroll')+' · consultando fontes em paralelo…');
-      const platform=isNetflix?'netflix':'crunchyroll';
+      if(typeof onProgress==='function')onProgress((isNetflix?'Reconhecendo os títulos visíveis na Netflix':isCrunchyroll?'Reconhecendo os títulos visíveis na Crunchyroll':'Reconhecendo os títulos visíveis')+' · consultando fontes em paralelo…');
+      const platform=isNetflix?'netflix':isCrunchyroll?'crunchyroll':'mixed';
       const params=['platform='+encodeURIComponent(platform),...queries.map(query=>'q='+encodeURIComponent(query))].join('&');
       const data=await api('/api/anime/catalog-batch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({platform,queries})});
       for(const item of (Array.isArray(data.results)?data.results:[])){
@@ -2161,7 +2173,13 @@ async function cimeBrowserOcrSearch(file,onProgress,options={}){
 }
 
 let cimeRecognitionPreviewUrl="";
-$("imageInput").onchange=async()=>{const f=$("imageInput").files[0];if(!f)return;if(cimeRecognitionPreviewUrl)URL.revokeObjectURL(cimeRecognitionPreviewUrl);cimeRecognitionPreviewUrl=URL.createObjectURL(f);$("preview").src=cimeRecognitionPreviewUrl;$("preview").style.display='block';$("results").innerHTML='';$("animeDetails").innerHTML='';$("ocrStatus").innerHTML='<div class="loading">⚡ Foto carregada. Identificação iniciada...<br><span class="muted" id="visionTimer">⏱️ 0s · primeiro o caminho turbo; aprofundamento só se houver dúvida</span></div>';const _t0=performance.now();const _timer=setInterval(()=>{const s=Math.floor((performance.now()-_t0)/1000);const el=$("visionTimer");if(el)el.textContent=`⏱️ ${s}s · ⚡ turbo primeiro; aprofundamento só se necessário`},1000);try{const recognitionBlob=await compressRecognitionImage(f);let up;try{up=await api('/api/upload',{method:'POST',headers:{'X-Filename':f.name,'X-Recognition-Original-Name':f.name},body:recognitionBlob});}catch(error){up={success:false,upload_error:String(error?.message||error),results:[],canonical_title:'',identity_confidence:0,identity_verified:false,vision:{configured:false,recognized:false,provider:'OCR do aparelho'}};}clearInterval(_timer);const v=up.vision||{};let title=(v.recognized&&v.title)||up.canonical_title||'';let conf=up.identity_confidence!=null?Math.round(up.identity_confidence*100):(v.confidence?Math.round(v.confidence*100):0);let verified=up.identity_verified===true;let season=up.season??v.season??null;let seasonTitle=up.season_title||v.season_title||'';let arc=up.arc||v.arc||'';const capturedAt=up.captured_at||'';lastUploadAsset={path:null,season:season,captured_at:capturedAt};
+$("imageInput").onchange=async()=>{const f=$("imageInput").files[0];if(!f)return;if(cimeRecognitionPreviewUrl)URL.revokeObjectURL(cimeRecognitionPreviewUrl);cimeRecognitionPreviewUrl=URL.createObjectURL(f);$("preview").src=cimeRecognitionPreviewUrl;$("preview").style.display='block';$("results").innerHTML='';$("animeDetails").innerHTML='';if($('visionMode')?.value==='regions'){void cimeStartRegions(f);return;}cimeCloseRegions();$("ocrStatus").innerHTML='<div class="loading">⚡ Foto carregada. Identificação iniciada...<br><span class="muted" id="visionTimer">⏱️ 0s · primeiro o caminho turbo; aprofundamento só se houver dúvida</span></div>';const _t0=performance.now();const _timer=setInterval(()=>{const s=Math.floor((performance.now()-_t0)/1000);const el=$("visionTimer");if(el)el.textContent=`⏱️ ${s}s · ⚡ turbo primeiro; aprofundamento só se necessário`},1000);try{let up={success:false,results:[],canonical_title:'',identity_confidence:0,identity_verified:false,vision:{configured:false,recognized:false,provider:'OCR do aparelho'}};
+if($('visionMode')?.value!=='catalog'){
+  try{
+    const recognitionBlob=await compressRecognitionImage(f);
+    up=await api('/api/vision/identify',{method:'POST',headers:{'X-Filename':f.name,'X-Recognition-Original-Name':f.name},body:recognitionBlob});
+  }catch(error){up.upload_error=String(error?.message||error);}
+}clearInterval(_timer);const v=up.vision||{};let title=(v.recognized&&v.title)||up.canonical_title||'';let conf=up.identity_confidence!=null?Math.round(up.identity_confidence*100):(v.confidence?Math.round(v.confidence*100):0);let verified=up.identity_verified===true;let season=up.season??v.season??null;let seasonTitle=up.season_title||v.season_title||'';let arc=up.arc||v.arc||'';const capturedAt=up.captured_at||'';lastUploadAsset={path:null,season:season,captured_at:capturedAt};
 
 let catalogScan=null;
 const serverIdentityIsStrong=Boolean(title&&verified&&conf>=86);
@@ -2177,7 +2195,7 @@ try{
     isCatalogCapture=true;
     catalogScan=await cimeBrowserOcrSearch(f,message=>{
       $('ocrStatus').innerHTML='<div class="loading">🎌 '+esc(message)+'</div>';
-    });
+    },{forceCatalog:mode==='catalog'});
     if((catalogScan.detectedTitles||[]).length>=1&&catalogScan.results?.length){
       season=catalogScan.season??season;
       if(season)lastUploadAsset.season=season;

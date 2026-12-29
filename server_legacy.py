@@ -5088,7 +5088,7 @@ class Handler(
                 body = self.read_body()
                 payload = json.loads(body.decode("utf-8") or "{}")
                 platform = str(payload.get("platform") or "").strip().lower()
-                if platform not in ("netflix", "crunchyroll"):
+                if platform not in ("netflix", "crunchyroll", "mixed"):
                     return self.send_json({"error":"Plataforma de catálogo inválida."},400)
                 queries = payload.get("queries") or payload.get("q") or []
                 if isinstance(queries,str):
@@ -5240,7 +5240,7 @@ class Handler(
             except Exception as e:
                 return self.send_json({"error":"Não foi possível salvar a capa: "+str(e)},500)
 
-        if path == "/api/upload":
+        if path in ("/api/upload", "/api/vision/identify"):
 
             try:
 
@@ -5280,28 +5280,10 @@ class Handler(
                 image_info = inspect_uploaded_image(body)
 
                 # ------------------------------------------------
-                # Nome aleatório
-                # ------------------------------------------------
-
-                nome = (
-                    uuid.uuid4().hex
-                    +
-                    ext
-                )
-
-                caminho = os.path.join(
-                    MEDIA,
-                    nome
-                )
-
-                with open(
-                    caminho,
-                    "wb"
-                ) as f:
-
-                    f.write(
-                        body
-                    )
+                # A identificação não precisa acrescentar a foto ao snapshot do usuário.
+                # A rota antiga de upload continua preservando seu comportamento.
+                from cime_recognition_media import prepare_recognition_media
+                nome = prepare_recognition_media(body, ext, MEDIA, persist=path == "/api/upload")
 
                 # ------------------------------------------------
                 # DESCOBERTA MULTICAMADA — FAST PATH
@@ -5742,7 +5724,7 @@ class Handler(
                 elapsed_ms=int((time.perf_counter()-t_pipeline)*1000)
                 captured_at = image_capture_datetime(body)
                 return self.send_json({
-                    "success": True,"path":"/media/"+nome,"captured_at":captured_at,"image_info":image_info,"text":texto,"candidates":candidatos[:10],"canonical_title":canonical,"title":canonical,"recognized":bool(canonical),"identity_confidence":round(identity_confidence,3),"identity_verified":identity_verified,"season":season_number,"season_number":season_number,"season_title":season_title,"arc":arc_title,"cover":str((best or {}).get("cover") or vision.get("official_cover") or (research or {}).get("cover_url") or ""),"vision":vision,"research":research,
+                    "success": True,"path":("/media/"+nome if nome else None),"captured_at":captured_at,"image_info":image_info,"text":texto,"candidates":candidatos[:10],"canonical_title":canonical,"title":canonical,"recognized":bool(canonical),"identity_confidence":round(identity_confidence,3),"identity_verified":identity_verified,"season":season_number,"season_number":season_number,"season_title":season_title,"arc":arc_title,"cover":str((best or {}).get("cover") or vision.get("official_cover") or (research or {}).get("cover_url") or ""),"vision":vision,"research":research,
                     "results":results[:10],"timing":{"elapsed_ms":elapsed_ms,"seconds":round(elapsed_ms/1000,2),"fast_visual_path":fast_visual,"deep_visual_path":deep_visual,"target":"rápido primeiro; profundo só quando necessário"},"diagnostics":{"image":image_info,"steps":vision_steps,"outcome":"found" if results else ("recognized" if canonical else "not_found"),"mode":"fast_parallel_vision_then_multisource" if vision_configured() else "ocr_then_multisource","sources_tried":sorted(set(x.get("source") for x in vision_steps if x.get("source")))}
                 })
 
