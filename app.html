@@ -1222,6 +1222,7 @@ async function load(){
   }catch(e){
     if(e.code)cimeMarkDatabaseUnavailable(e.code);
     const reason=!navigator.onLine?'network':e.code==='CIME_DATABASE_QUOTA_EXCEEDED'?'neon_quota':'api_unavailable';
+    // O aviso persistente já informa a falha de conexão.
     cimeShowOfflineBanner(reason);
     if(cimeDatabaseState)cimeScheduleDatabaseProbe();
     // Keep the last confirmed library in memory and in local storage.
