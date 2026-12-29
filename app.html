@@ -1228,6 +1228,7 @@ async function load(){
   }
 }
 function cimeShowOfflineBanner(reason='network'){
+  if(cimeDatabaseState?.reason==='neon_quota')reason='neon_quota';
   let banner=$('cimeOfflineBanner');
   if(!banner){
     banner=document.createElement('div');banner.id='cimeOfflineBanner';

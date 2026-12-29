@@ -100,6 +100,9 @@ test('aviso de quota usa um único elemento e não se duplica',()=>{
   run(c,"cimeShowOfflineBanner('neon_quota')");
   assert.equal(elements.size,1);assert.equal(elements.get('cimeOfflineBanner'),first);
   assert.match(first.children[0].textContent,/Banco temporariamente indisponível/);
+  c.cimeDatabaseState={reason:'neon_quota'};
+  run(c,"cimeShowOfflineBanner('network')");
+  assert.match(first.children[0].textContent,/Banco temporariamente indisponível/);
   run(c,'cimeHideOfflineBanner()');assert.equal(elements.size,0);
 });
 
