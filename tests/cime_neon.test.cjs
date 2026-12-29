@@ -111,3 +111,13 @@ test('filtro móvel sem origem selecionada preserva os títulos',()=>{
   run(c,section('function applyAdvancedFilterToList','let libraryVisible='));
   assert.equal(run(c,'applyAdvancedFilterToList([{id:1},{id:2}]).length'),2);
 });
+
+test('falha de conexão após quota não remove o aviso confirmado',()=>{
+  const shown=[];
+  const {context:c}=base({cimeShowOfflineBanner:r=>shown.push(r),cimeScheduleDatabaseProbe(){}});
+  run(c,section('const cimeGetCache=','async function apiBlob('));
+  run(c,"cimeMarkDatabaseUnavailable('CIME_DATABASE_QUOTA_EXCEEDED')");
+  run(c,"cimeMarkDatabaseUnavailable('CIME_DATABASE_TIMEOUT')");
+  assert.equal(run(c,"cimeDatabaseState.reason"),'neon_quota');
+  assert.deepEqual(shown,['neon_quota']);
+});

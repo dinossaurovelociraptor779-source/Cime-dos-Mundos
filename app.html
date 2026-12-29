@@ -1098,8 +1098,9 @@ let cimeDatabaseState=null,cimeLastProbeAt=0,cimeProbeFailures=0,cimeRetryTimer=
 const CIME_DATABASE_RETRY_MS=60000;
 function cimeIsReadOnlyPost(url){return /^\/api\/(?:anime\/(?:catalog-batch|search)|vision\/analyze)(?:\?|$)/.test(String(url));}
 function cimeMarkDatabaseUnavailable(code){
-  const reasons={CIME_DATABASE_QUOTA_EXCEEDED:'neon_quota',CIME_DATABASE_CONNECTION_FAILED:'api_unavailable',CIME_DATABASE_TIMEOUT:'api_unavailable'};
+  const reasons={CIME_DATABASE_QUOTA_EXCEEDED:'neon_quota',CIME_DATABASE_CONNECTION_FAILED:'api_unavailable',CIME_DATABASE_TIMEOUT:'api_unavailable',CIME_DATABASE_AUTH_FAILED:'api_unavailable',CIME_PERSISTENCE_UNAVAILABLE:'api_unavailable'};
   if(!reasons[code])return;
+  if(cimeDatabaseState?.reason==='neon_quota' && code!=='CIME_DATABASE_QUOTA_EXCEEDED'){cimeScheduleDatabaseProbe();return;}
   if(cimeDatabaseState?.code===code && Date.now()-cimeLastProbeAt<1000)return;
   cimeDatabaseState={code,reason:reasons[code]};cimeLastProbeAt=Date.now();
   cimeProbeFailures=Math.min(cimeProbeFailures+1,5);
