@@ -622,7 +622,7 @@ async function c5me(){try{const d=window.cimeSessionUser;if(d){document.getEleme
   };
   try{
     const startupToken=localStorage.getItem('cime5Token')||'';
-    const bootstrapUrl=startupToken?('/api/bootstrap?token='+encodeURIComponent(startupToken)):'/api/bootstrap';
+    const bootstrapUrl='/api/bootstrap';
     const r=await originalFetch(apiUrlEarly(bootstrapUrl),{headers:authHeaders(),cache:'no-store',credentials:'same-origin'});
     if(r.status===401){const gs=q.get('group_share'),iv=q.get('invite');if(gs)localStorage.setItem('cime5GroupShare',gs);if(iv)localStorage.setItem('cime5PendingInvite',iv);localStorage.removeItem('cime5Token');location.href='/';return;}
     if(!r.ok)throw new Error('Bootstrap HTTP '+r.status);
