@@ -104,7 +104,7 @@ class handler(BaseHTTPRequestHandler):
             return PersistenceHandler.do_GET(self)
         try:
             from cime_persistent_store import request_context, PersistentStoreError
-            with request_context(write=write_request) as store:
+            with request_context(write=write_request, route=path) as store:
                 if store is not None:
                     store.attach_response(self)
                 try:
@@ -175,7 +175,7 @@ class handler(BaseHTTPRequestHandler):
             body=self.rfile.read(n)
             d=json.loads(body.decode("utf-8") or "{}")
             from cime_persistent_store import request_context, PersistentStoreError
-            with request_context(write=True) as store:
+            with request_context(write=True, route="/api/google_oauth_callback") as store:
                 if store is not None:
                     store.attach_response(self)
                 import server_v5
