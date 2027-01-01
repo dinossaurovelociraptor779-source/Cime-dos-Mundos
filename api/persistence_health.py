@@ -22,6 +22,7 @@ class handler(BaseHTTPRequestHandler):
                 "database_connected": connected,
                 "snapshot_exists": snapshot_exists,
                 "snapshot_version": int(state.get("snapshot_version") or 0),
+                "snapshot_size_bytes": int(state.get("snapshot_bytes") or 0),
                 "message": (
                     "Conexão com o banco permanente confirmada."
                     if connected
