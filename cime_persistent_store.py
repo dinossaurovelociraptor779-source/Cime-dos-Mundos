@@ -591,61 +591,76 @@ def request_context(
         with _LOCAL_LOCK:
             metrics["local_lock_wait_ms"] = _elapsed_ms(local_lock_started)
             try:
-                connect_started = time.perf_counter()
-                conn = _connect()
-                metrics["db_connect_ms"] = _elapsed_ms(connect_started)
-                cursor = conn.cursor()
+                try:
+                    connect_started = time.perf_counter()
+                    conn = _connect()
+                    metrics["db_connect_ms"] = _elapsed_ms(connect_started)
+                    cursor = conn.cursor()
 
-                cursor.execute("SET statement_timeout = '45000ms'")
-                pg_lock_started = time.perf_counter()
-                cursor.execute("SELECT pg_advisory_lock(%s)", (LOCK_KEY,))
-                locked = True
-                metrics["pg_lock_wait_ms"] = _elapsed_ms(pg_lock_started)
+                    cursor.execute("SET statement_timeout = '45000ms'")
+                    pg_lock_started = time.perf_counter()
+                    cursor.execute("SELECT pg_advisory_lock(%s)", (LOCK_KEY,))
+                    locked = True
+                    metrics["pg_lock_wait_ms"] = _elapsed_ms(pg_lock_started)
 
-                cursor.execute(TABLE_SQL)
-                # First fetch only the small version and compressed-size metadata.
-                metadata_started = time.perf_counter()
-                cursor.execute(
-                    "SELECT version FROM public.cime_runtime_snapshot WHERE singleton = 1"
-                )
-                row = cursor.fetchone()
-                metrics["snapshot_metadata_ms"] = _elapsed_ms(metadata_started)
+                    cursor.execute(TABLE_SQL)
+                    # First fetch only the small version metadata, never the BYTEA.
+                    metadata_started = time.perf_counter()
+                    cursor.execute(
+                        "SELECT version FROM public.cime_runtime_snapshot WHERE singleton = 1"
+                    )
+                    row = cursor.fetchone()
+                    metrics["snapshot_metadata_ms"] = _elapsed_ms(metadata_started)
 
-                if row:
-                    remote_version = int(row[0])
-                    exists = True
-                    metrics["snapshot_exists"] = True
-                    metrics["snapshot_version"] = remote_version
-                    # Rehydrate only on a cold instance or after another request
-                    # has committed a newer snapshot.
-                    if (
-                        _LOADED_VERSION != remote_version
-                        or not _DATA_DIR_HYDRATED
-                        or not DATA_DIR.exists()
-                    ):
-                        download_started = time.perf_counter()
-                        cursor.execute(
-                            "SELECT payload FROM public.cime_runtime_snapshot WHERE singleton = 1"
-                        )
-                        payload_row = cursor.fetchone()
-                        metrics["snapshot_download_query_ms"] = _elapsed_ms(download_started)
-                        if payload_row is None:
-                            raise PersistentStoreError(
-                                "O snapshot permanente do Cime mudou durante a leitura."
+                    if row:
+                        remote_version = int(row[0])
+                        exists = True
+                        metrics["snapshot_exists"] = True
+                        metrics["snapshot_version"] = remote_version
+                        # Rehydrate only on a cold instance or after another request
+                        # has committed a newer snapshot.
+                        if (
+                            _LOADED_VERSION != remote_version
+                            or not _DATA_DIR_HYDRATED
+                            or not DATA_DIR.exists()
+                        ):
+                            download_started = time.perf_counter()
+                            cursor.execute(
+                                "SELECT payload FROM public.cime_runtime_snapshot WHERE singleton = 1"
                             )
-                        payload = bytes(payload_row[0])
-                        metrics["snapshot_download_bytes"] = len(payload)
-                        restore_started = time.perf_counter()
-                        _restore_data_dir(payload)
-                        metrics["snapshot_restore_ms"] = _elapsed_ms(restore_started)
-                        _DATA_DIR_HYDRATED = True
-                    _LOADED_VERSION = remote_version
-                else:
-                    _LOADED_VERSION = 0
-                    remote_version = 0
-                    exists = False
+                            payload_row = cursor.fetchone()
+                            metrics["snapshot_download_query_ms"] = _elapsed_ms(download_started)
+                            if payload_row is None:
+                                raise PersistentStoreError(
+                                    "O snapshot permanente do Cime mudou durante a leitura."
+                                )
+                            payload = bytes(payload_row[0])
+                            metrics["snapshot_download_bytes"] = len(payload)
+                            restore_started = time.perf_counter()
+                            _restore_data_dir(payload)
+                            metrics["snapshot_restore_ms"] = _elapsed_ms(restore_started)
+                            _DATA_DIR_HYDRATED = True
+                        _LOADED_VERSION = remote_version
+                    else:
+                        _LOADED_VERSION = 0
+                        remote_version = 0
+                        exists = False
 
-                store = RequestStore(conn, cursor, write, remote_version, exists, metrics)
+                    store = RequestStore(conn, cursor, write, remote_version, exists, metrics)
+                except PersistentStoreError as exc:
+                    metrics["outcome"] = "error"
+                    metrics["error_type"] = type(exc).__name__
+                    raise
+                except Exception as exc:
+                    metrics["outcome"] = "error"
+                    metrics["error_type"] = type(exc).__name__
+                    # Preserve the original API contract: infrastructure failures
+                    # are reported as persistence-unavailable, not generic 500s.
+                    raise PersistentStoreError(
+                        "O banco permanente do Cime não respondeu corretamente."
+                    ) from exc
+
+                # Keep application/gateway exceptions outside the DB setup handler.
                 yield store
             finally:
                 if locked and cursor is not None:
@@ -666,8 +681,7 @@ def request_context(
     except Exception as exc:
         if metrics.get("outcome") == "ok":
             metrics["outcome"] = "error"
-        # Log only the exception class; database errors can contain sensitive DSN data.
-        metrics["error_type"] = type(exc).__name__
+            metrics["error_type"] = type(exc).__name__
         raise
     finally:
         metrics["duration_ms"] = _elapsed_ms(request_started)
