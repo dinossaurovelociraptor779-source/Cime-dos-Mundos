@@ -112,20 +112,8 @@ class handler(BaseHTTPRequestHandler):
         from cime_persistent_store import request_context, PersistentStoreError
 
         path = urlparse(self.path).path.rstrip("/") or "/"
-        get_write_paths = {
-            "/api/auth/status",
-            "/api/bootstrap",
-            "/api/library/enrich",
-            "/api/library/covers",
-            "/api/import/history/consolidate",
-            "/oauth/google/start",
-            "/oauth/google/callback",
-            "/api/google_oauth_callback",
-            "/api/google_oauth_callback.py",
-        }
-        write = method in ("do_POST", "do_PUT", "do_DELETE") or (
-            method == "do_GET" and path in get_write_paths
-        )
+        from cime_request_policy import is_write_request
+        write = is_write_request(method, path)
 
         try:
             if method == "do_GET" and path in _STATIC_GET_PATHS:
@@ -164,8 +152,8 @@ class handler(BaseHTTPRequestHandler):
             raw = json.dumps({
                 "ok": False,
                 "version": "5.0",
-                "error": "Backend Python não conseguiu inicializar.",
-                "detail": str(exc),
+                "error": "O Cime não conseguiu inicializar.",
+                "code": "CIME_INTERNAL_ERROR",
             }, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
             try:
                 self.send_response(500)

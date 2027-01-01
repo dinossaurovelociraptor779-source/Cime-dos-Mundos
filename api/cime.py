@@ -47,10 +47,8 @@ PERSISTENT_GET_WRITE_PATHS = frozenset({
 
 
 def _is_write_request(method, path):
-    """Return True for every route that can change the durable Cime data."""
-    if method in ("do_POST", "do_PUT", "do_DELETE", "do_PATCH"):
-        return True
-    return method == "do_GET" and path in PERSISTENT_GET_WRITE_PATHS
+    from cime_request_policy import is_write_request
+    return is_write_request(method, path)
 
 
 class handler(BaseHTTPRequestHandler):
@@ -130,8 +128,8 @@ class handler(BaseHTTPRequestHandler):
                 except Exception as exc:
                     raw=json.dumps({
                         "ok":False,
-                        "error":"Backend Python não conseguiu processar a solicitação.",
-                        "detail":str(exc)[:800]
+                        "error":"O Cime não conseguiu processar a solicitação.",
+                        "code":"CIME_INTERNAL_ERROR"
                     },ensure_ascii=False,separators=(",",":")).encode("utf-8")
                     self.send_response(500)
                     self.send_header("Content-Type","application/json; charset=utf-8")
