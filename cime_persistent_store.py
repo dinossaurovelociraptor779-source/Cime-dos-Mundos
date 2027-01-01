@@ -164,7 +164,7 @@ class RequestStore:
         payload = _pack_data_dir()
         if self.metrics is not None:
             self.metrics["snapshot_pack_ms"] = _elapsed_ms(pack_started)
-            self.metrics["snapshot_upload_bytes"] = len(payload)
+            self.metrics["snapshot_upload_attempt_bytes"] = len(payload)
             self.metrics["save_outcome"] = "uploading"
         if len(payload) > MAX_SNAPSHOT_BYTES:
             raise PersistentStoreError(
@@ -183,6 +183,8 @@ class RequestStore:
             """,
             (payload,),
         )
+        if self.metrics is not None:
+            self.metrics["snapshot_upload_bytes"] = len(payload)
         row = self.cursor.fetchone()
         version = int(row[0]) if row else int(_LOADED_VERSION or 0) + 1
         _LOADED_VERSION = version
