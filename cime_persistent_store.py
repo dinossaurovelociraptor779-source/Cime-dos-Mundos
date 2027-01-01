@@ -10,10 +10,12 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import os
 import shutil
 import sqlite3
 import threading
+import time
 import zipfile
 from pathlib import Path
 from typing import Iterator
@@ -33,6 +35,37 @@ MAX_UNPACKED_BYTES = 512 * 1024 * 1024
 _LOCAL_LOCK = threading.RLock()
 _LOADED_VERSION: int | None = None
 _DATA_DIR_HYDRATED = False
+
+
+def _elapsed_ms(started: float) -> float:
+    return round((time.perf_counter() - started) * 1000, 2)
+
+
+def _metric_route(route: str | None) -> str:
+    """Keep route metrics free of query strings, tokens, and record identifiers."""
+    from urllib.parse import urlsplit
+
+    path = urlsplit(str(route or "/")).path or "/"
+    parts = []
+    for part in path.split("/"):
+        if part.isdigit() or (len(part) >= 24 and all(ch in "0123456789abcdefABCDEF-" for ch in part)):
+            parts.append(":id")
+        else:
+            parts.append(part[:48])
+    return "/".join(parts)[:160] or "/"
+
+
+def _emit_persistence_metrics(metrics: dict) -> None:
+    """Emit aggregate persistence timings and byte counts without personal data."""
+    try:
+        print(
+            "CIME_PERSISTENCE_METRIC "
+            + json.dumps(metrics, ensure_ascii=False, separators=(",", ":")),
+            flush=True,
+        )
+    except Exception:
+        # Diagnostics must never break a request or a durable write.
+        pass
 
 
 class PersistentStoreError(RuntimeError):
@@ -88,16 +121,28 @@ def _data_dir_fingerprint() -> tuple[tuple[str, int, int, int, int], ...]:
 
 
 class RequestStore:
-    def __init__(self, conn, cursor, write: bool, version: int, snapshot_exists: bool):
+    def __init__(
+        self,
+        conn,
+        cursor,
+        write: bool,
+        version: int,
+        snapshot_exists: bool,
+        metrics: dict | None = None,
+    ):
         self.conn = conn
         self.cursor = cursor
         self.write = bool(write)
         self.version = int(version)
         self.snapshot_exists = bool(snapshot_exists)
+        self.metrics = metrics
         self.saved = False
         self.aborted = False
         # Capture after restoring the shared snapshot and before the request runs.
+        fingerprint_started = time.perf_counter()
         self.initial_fingerprint = _data_dir_fingerprint()
+        if self.metrics is not None:
+            self.metrics["fingerprint_initial_ms"] = _elapsed_ms(fingerprint_started)
 
     def save(self) -> int:
         global _LOADED_VERSION, _DATA_DIR_HYDRATED
@@ -105,10 +150,22 @@ class RequestStore:
             return int(_LOADED_VERSION or 0)
         # Many API requests use POST but only read data. Avoid re-compressing and
         # re-uploading the full library/media snapshot unless files really changed.
-        if self.snapshot_exists and _data_dir_fingerprint() == self.initial_fingerprint:
+        fingerprint_started = time.perf_counter()
+        current_fingerprint = _data_dir_fingerprint()
+        if self.metrics is not None:
+            self.metrics["fingerprint_final_ms"] = _elapsed_ms(fingerprint_started)
+        if self.snapshot_exists and current_fingerprint == self.initial_fingerprint:
+            if self.metrics is not None:
+                self.metrics["save_outcome"] = "skipped_unchanged"
+                self.metrics["save_skipped_unchanged"] = True
             self.saved = True
             return self.version
+        pack_started = time.perf_counter()
         payload = _pack_data_dir()
+        if self.metrics is not None:
+            self.metrics["snapshot_pack_ms"] = _elapsed_ms(pack_started)
+            self.metrics["snapshot_upload_attempt_bytes"] = len(payload)
+            self.metrics["save_outcome"] = "uploading"
         if len(payload) > MAX_SNAPSHOT_BYTES:
             raise PersistentStoreError(
                 "O conjunto de dados do Cime ultrapassou o limite seguro do snapshot."
@@ -126,6 +183,8 @@ class RequestStore:
             """,
             (payload,),
         )
+        if self.metrics is not None:
+            self.metrics["snapshot_upload_bytes"] = len(payload)
         row = self.cursor.fetchone()
         version = int(row[0]) if row else int(_LOADED_VERSION or 0) + 1
         _LOADED_VERSION = version
@@ -134,6 +193,8 @@ class RequestStore:
         self.snapshot_exists = True
         self.saved = True
         self.initial_fingerprint = _data_dir_fingerprint()
+        if self.metrics is not None:
+            self.metrics["save_outcome"] = "saved"
         return version
 
     def attach_response(self, handler) -> None:
@@ -146,6 +207,9 @@ class RequestStore:
                     self.save()
                 except Exception:
                     self.aborted = True
+                    if self.metrics is not None:
+                        self.metrics["save_outcome"] = "failed"
+                        self.metrics["outcome"] = "save_error"
                     try:
                         handler._headers_buffer = []
                         body = (
@@ -451,13 +515,15 @@ def check_persistence_status() -> dict:
     try:
         try:
             cursor.execute(
-                "SELECT version FROM public.cime_runtime_snapshot WHERE singleton = 1"
+                "SELECT version, octet_length(payload) FROM public.cime_runtime_snapshot WHERE singleton = 1"
             )
             row = cursor.fetchone()
             return {
                 "database_connected": True,
                 "snapshot_exists": row is not None,
                 "snapshot_version": int(row[0]) if row else 0,
+                # Reads only the compressed byte count, never the snapshot BYTEA itself.
+                "snapshot_bytes": int(row[1]) if row and row[1] is not None else 0,
             }
         except Exception as exc:
             sqlstate = str(
@@ -468,6 +534,7 @@ def check_persistence_status() -> dict:
                     "database_connected": True,
                     "snapshot_exists": False,
                     "snapshot_version": 0,
+                    "snapshot_bytes": 0,
                 }
             raise PersistentStoreError(
                 "Não foi possível consultar o estado do snapshot permanente do Cime.",
@@ -488,75 +555,137 @@ def check_persistence_status() -> dict:
 
 
 @contextlib.contextmanager
-def request_context(write: bool = False) -> Iterator[RequestStore | None]:
-    """Acquire the cross-instance lock and hydrate the local SQLite directory."""
+def request_context(
+    write: bool = False,
+    route: str | None = None,
+) -> Iterator[RequestStore | None]:
+    """Acquire the cross-instance lock, hydrate SQLite, and report transfer metrics."""
     global _LOADED_VERSION, _DATA_DIR_HYDRATED
     if str(os.getenv("CIME_DEPLOYMENT", "")).lower() != "vercel":
         yield None
         return
 
-    with _LOCAL_LOCK:
-        conn = _connect()
-        cursor = conn.cursor()
-        locked = False
-        try:
-            try:
-                cursor.execute("SET statement_timeout = '45000ms'")
-                cursor.execute("SELECT pg_advisory_lock(%s)", (LOCK_KEY,))
-                locked = True
-                cursor.execute(TABLE_SQL)
-                # Read the small version field first. The snapshot can contain
-                # the entire user library and media, so downloading its BYTEA on
-                # every request wastes Neon network-transfer quota.
-                cursor.execute(
-                    "SELECT version FROM public.cime_runtime_snapshot WHERE singleton = 1"
-                )
-                row = cursor.fetchone()
-                if row:
-                    remote_version = int(row[0])
-                    exists = True
-                    # Rehydrate only on a cold instance or after another request
-                    # has committed a newer snapshot.
-                    if (
-                        _LOADED_VERSION != remote_version
-                        or not _DATA_DIR_HYDRATED
-                        or not DATA_DIR.exists()
-                    ):
-                        cursor.execute(
-                            "SELECT payload FROM public.cime_runtime_snapshot WHERE singleton = 1"
-                        )
-                        payload_row = cursor.fetchone()
-                        if payload_row is None:
-                            raise PersistentStoreError(
-                                "O snapshot permanente do Cime mudou durante a leitura."
-                            )
-                        _restore_data_dir(bytes(payload_row[0]))
-                        _DATA_DIR_HYDRATED = True
-                    _LOADED_VERSION = remote_version
-                else:
-                    _LOADED_VERSION = 0
-                    remote_version = 0
-                    exists = False
-            except PersistentStoreError:
-                raise
-            except Exception as exc:
-                raise PersistentStoreError(
-                    "O banco permanente do Cime não respondeu corretamente."
-                ) from exc
+    metrics = {
+        "event": "cime.persistence",
+        "route": _metric_route(route),
+        "write": bool(write),
+        "outcome": "ok",
+        "snapshot_version": 0,
+        "snapshot_exists": False,
+        "snapshot_download_bytes": 0,
+        "snapshot_upload_bytes": 0,
+        "snapshot_restore_ms": 0,
+        "snapshot_metadata_ms": 0,
+        "snapshot_download_query_ms": 0,
+        "pg_lock_wait_ms": 0,
+        "local_lock_wait_ms": 0,
+        "db_connect_ms": 0,
+        "save_outcome": "not_write" if not write else "not_attempted",
+        "save_skipped_unchanged": False,
+    }
+    request_started = time.perf_counter()
+    local_lock_started = time.perf_counter()
+    conn = None
+    cursor = None
+    locked = False
 
-            store = RequestStore(conn, cursor, write, remote_version, exists)
-            yield store
-        finally:
-            if locked:
+    try:
+        with _LOCAL_LOCK:
+            metrics["local_lock_wait_ms"] = _elapsed_ms(local_lock_started)
+            try:
                 try:
-                    cursor.execute("SELECT pg_advisory_unlock(%s)", (LOCK_KEY,))
-                except Exception:
-                    pass
-            try:
-                cursor.close()
-            except Exception:
-                pass
-            try:
-                conn.close()
-            except Exception:
-                pass
+                    connect_started = time.perf_counter()
+                    conn = _connect()
+                    metrics["db_connect_ms"] = _elapsed_ms(connect_started)
+                    cursor = conn.cursor()
+
+                    cursor.execute("SET statement_timeout = '45000ms'")
+                    pg_lock_started = time.perf_counter()
+                    cursor.execute("SELECT pg_advisory_lock(%s)", (LOCK_KEY,))
+                    locked = True
+                    metrics["pg_lock_wait_ms"] = _elapsed_ms(pg_lock_started)
+
+                    cursor.execute(TABLE_SQL)
+                    # First fetch only the small version metadata, never the BYTEA.
+                    metadata_started = time.perf_counter()
+                    cursor.execute(
+                        "SELECT version FROM public.cime_runtime_snapshot WHERE singleton = 1"
+                    )
+                    row = cursor.fetchone()
+                    metrics["snapshot_metadata_ms"] = _elapsed_ms(metadata_started)
+
+                    if row:
+                        remote_version = int(row[0])
+                        exists = True
+                        metrics["snapshot_exists"] = True
+                        metrics["snapshot_version"] = remote_version
+                        # Rehydrate only on a cold instance or after another request
+                        # has committed a newer snapshot.
+                        if (
+                            _LOADED_VERSION != remote_version
+                            or not _DATA_DIR_HYDRATED
+                            or not DATA_DIR.exists()
+                        ):
+                            download_started = time.perf_counter()
+                            cursor.execute(
+                                "SELECT payload FROM public.cime_runtime_snapshot WHERE singleton = 1"
+                            )
+                            payload_row = cursor.fetchone()
+                            metrics["snapshot_download_query_ms"] = _elapsed_ms(download_started)
+                            if payload_row is None:
+                                raise PersistentStoreError(
+                                    "O snapshot permanente do Cime mudou durante a leitura."
+                                )
+                            payload = bytes(payload_row[0])
+                            metrics["snapshot_download_bytes"] = len(payload)
+                            restore_started = time.perf_counter()
+                            _restore_data_dir(payload)
+                            metrics["snapshot_restore_ms"] = _elapsed_ms(restore_started)
+                            _DATA_DIR_HYDRATED = True
+                        _LOADED_VERSION = remote_version
+                    else:
+                        _LOADED_VERSION = 0
+                        remote_version = 0
+                        exists = False
+
+                    store = RequestStore(conn, cursor, write, remote_version, exists, metrics)
+                except PersistentStoreError as exc:
+                    metrics["outcome"] = "error"
+                    metrics["error_type"] = type(exc).__name__
+                    raise
+                except Exception as exc:
+                    metrics["outcome"] = "error"
+                    metrics["error_type"] = type(exc).__name__
+                    # Preserve the original API contract: infrastructure failures
+                    # are reported as persistence-unavailable, not generic 500s.
+                    raise PersistentStoreError(
+                        "O banco permanente do Cime não respondeu corretamente."
+                    ) from exc
+
+                # Keep application/gateway exceptions outside the DB setup handler.
+                yield store
+            finally:
+                if locked and cursor is not None:
+                    try:
+                        cursor.execute("SELECT pg_advisory_unlock(%s)", (LOCK_KEY,))
+                    except Exception:
+                        pass
+                if cursor is not None:
+                    try:
+                        cursor.close()
+                    except Exception:
+                        pass
+                if conn is not None:
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
+    except Exception as exc:
+        if metrics.get("outcome") == "ok":
+            metrics["outcome"] = "error"
+            metrics["error_type"] = type(exc).__name__
+        raise
+    finally:
+        metrics["duration_ms"] = _elapsed_ms(request_started)
+        metrics["snapshot_version"] = int(_LOADED_VERSION or metrics.get("snapshot_version") or 0)
+        _emit_persistence_metrics(metrics)

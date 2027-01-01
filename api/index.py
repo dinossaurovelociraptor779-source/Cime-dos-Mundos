@@ -132,7 +132,7 @@ class handler(BaseHTTPRequestHandler):
                 gateway = _load_gateway()
                 return gateway.do_GET(self)
 
-            with request_context(write=write) as store:
+            with request_context(write=write, route=path) as store:
                 if store is not None:
                     store.attach_response(self)
                 gateway = _load_gateway()

@@ -81,6 +81,22 @@ class PersistentSnapshotTests(unittest.TestCase):
         save.assert_not_called()
         self.assertEqual(handler.events, ["headers"])
 
+    def test_unchanged_snapshot_write_is_skipped_and_measured(self):
+        metrics = {}
+        with patch.object(store_module, "_data_dir_fingerprint", return_value=("same",)):
+            request_store = store_module.RequestStore(None, None, True, 7, True, metrics)
+            with patch.object(store_module, "_pack_data_dir") as pack:
+                self.assertEqual(request_store.save(), 7)
+                pack.assert_not_called()
+        self.assertTrue(metrics["save_skipped_unchanged"])
+        self.assertEqual(metrics["save_outcome"], "skipped_unchanged")
+        self.assertNotIn("snapshot_upload_bytes", metrics)
+
+    def test_metric_route_drops_query_strings_and_record_ids(self):
+        route = store_module._metric_route("/api/titles/123?token=do-not-log")
+        self.assertEqual(route, "/api/titles/:id")
+        self.assertNotIn("do-not-log", route)
+
     def test_failed_snapshot_write_returns_service_unavailable(self):
         request_store = store_module.RequestStore(None, None, True, 0, False)
         handler = _FakeHandler()

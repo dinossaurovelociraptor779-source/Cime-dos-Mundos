@@ -113,7 +113,7 @@ class VercelRoutingRegressionTests(unittest.TestCase):
 
     def test_oauth_fallback_does_not_bypass_persistence_wrapper(self):
         self.assertIn("Do not handle OAuth here: direct responses bypass the persistent", self.gateway)
-        self.assertIn("with request_context(write=True) as store:", self.gateway)
+        self.assertIn('with request_context(write=True, route="/api/google_oauth_callback") as store:', self.gateway)
 
     def test_backend_routing_module_parses(self):
         ast.parse(self.gateway)
