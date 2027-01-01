@@ -25,7 +25,7 @@ jobs:
       - run: node --test tests/cime_vision_regions.test.cjs
       - run: python tests/vision_transfer_benchmark.py
       - run: python -m unittest discover -s tests -p "test_cime_visual.py"
-      - run: node --test tests/cime_ui.test.cjs
+      - run: node --test tests/cime_ui.test.cjs tests/cime_rating_stars.test.cjs
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-por fonts-dejavu-core
       - run: python tests/vision_benchmark.py
       - run: node tests/vision_benchmark.cjs
@@ -54,3 +54,4 @@ jobs:
       - run: python tests/integration_cime_postgres.py
         env:
           CIME_TEST_POSTGRES_DSN: postgresql://cime_test:cime_test@127.0.0.1:5432/cime_test?sslmode=disable
+

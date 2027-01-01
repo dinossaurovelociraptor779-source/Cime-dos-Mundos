@@ -11,7 +11,7 @@ function extract(name) {
   if (end < 0) throw new Error('Function end missing: ' + name);
   return html.slice(start, end + 2);
 }
-const ratingBand = new Function(extract('ratingBand') + ';return ratingBand')();
+const ratingBand = new Function('CimeRatingStars',extract('ratingBand') + ';return ratingBand')(require('../cime_rating_stars.js'));
 const parseTomatoPdfLines = new Function(extract('parseTomatoPdfLines') + ';return parseTomatoPdfLines')();
 test('faixas decimais não se sobrepõem', () => {
   for (const [input, expected] of [[0,0],[0.9,0],[1,1],[1.9,1],[2,2],[7.9,7],[8,8],[8.9,8],[9,9],[9.9,9],[10,10]]) {
@@ -37,3 +37,4 @@ test('capturas priorizam títulos próximos ao ano', () => {
   assert.equal(headings(['Continuar', 'Amagami-san Chi no', 'Enmusubi', 'Comédia, Romance • 2024'])[0], 'Amagami-san Chi no Enmusubi');
   assert.equal(headings(['Continuar', 'Orient', 'Fantasia histórica • 2021'])[0], 'Orient');
 });
+

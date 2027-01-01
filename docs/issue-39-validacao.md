@@ -2,7 +2,8 @@
 
 ## Alterações nesta branch
 
-- Notas visuais usam a parte inteira da nota, com representação para zero e 10 reservado a 10,0.
+- As estrelas são vetoriais e exibem uma única nota legível. A parte inteira define a faixa, com estrela zero para 0,0–0,9 e estrela 10 somente para 10,0. Não há alteração dos registros pessoais.
+- A coleção de estrelas inclui uma conferência somente leitura dos títulos cuja faixa visual anterior diferia da correta ou cuja nota é inválida. Ela usa os títulos disponíveis na biblioteca carregada.
 - Filtros de gênero exibem apenas nomes.
 - Capas enviadas pelo usuário têm prévia com zoom e posição. O enquadramento é convertido em uma imagem 2:3 antes do envio.
 - O importador Tomato aceita PDFs com texto selecionável e mostra uma prévia. A leitura usa PDF.js 4.10.38 carregado sob demanda de jsDelivr. PDFs digitalizados precisam de OCR.
@@ -40,3 +41,16 @@ O [workflow da branch](https://github.com/dinossaurovelociraptor779-source/Cime-
 Faltam testes com fotos reais de animes, séries e pôsteres, medição de latência e validação da biblioteca e do salvamento na prévia. A precisão depende da imagem, dos catálogos e dos provedores disponíveis. Nenhuma identificação é garantida.
 
 Não houve acesso ao Neon nem publicação manual em produção.
+
+## Conferência das sete pendências
+
+1. Estrelas vetoriais e faixas decimais cobertas por testes de 0,0 a 10,0. Notas históricas não foram alteradas. A comparação com os registros reais continua pendente.
+2. Filtro de gêneros mostra apenas nomes, incluindo a opção de todos os gêneros.
+3. Importador aceita PDF com texto e mantém os formatos anteriores. PDFs digitalizados e layouts reais ainda precisam de validação.
+4. Capas manuais oferecem prévia, zoom e posição em proporção 2:3. Conferir com imagens reais de proporções diferentes.
+5. Biblioteca conserva a última cópia completa e sinaliza indisponibilidade. A recuperação com Neon real continua pendente.
+6. Identificação aceita seleção de até seis áreas e busca títulos em listas. Precisão com fotos reais depende dos catálogos e provedores.
+7. Capas fora da área visível usam carregamento sob demanda e a grade acrescenta cartões. A fluidez em celulares e PCs reais ainda precisa ser medida.
+
+O teste de integração em PostgreSQL temporário usa dados fictícios. O preview da Vercel e o Neon real precisam de validação antes da publicação.
+
